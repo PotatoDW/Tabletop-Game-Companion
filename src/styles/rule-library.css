@@ -1,0 +1,16 @@
+.rule-library, .rule-import-section { display: grid; gap: 12px; }
+.rule-import-section { padding: 12px 0; border-bottom: 1px solid #dce6d7; }
+.rule-import-section h3 { margin: 0; font-size: 1.13rem; }
+.rule-import-section p { line-height: 1.5; overflow-wrap: anywhere; }
+.rule-import-section > .button { justify-self: start; }
+.rule-import-notes { margin: 0; padding-left: 1.25rem; color: #665123; font-size: .88rem; }
+.rule-candidate { display: grid; gap: 6px; padding: 10px; border: 1px solid #dce6d7; border-radius: 10px; background: #f4f8ef; }
+.rule-candidate small { color: #496256; overflow-wrap: anywhere; }
+.rule-base-check { display: flex; gap: 8px; align-items: flex-start; font-size: .9rem; line-height: 1.5; }
+.rule-base-check input { margin-top: 4px; }
+.rule-pack-list { padding: 0; margin: 0; list-style: none; }
+.rule-pack-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid #dce6d7; padding: 6px 0; }
+.rule-pack-list span { overflow-wrap: anywhere; min-width: 0; }
+.rule-pack-list button { white-space: nowrap; }
+.rule-pack-select { margin-top: 12px; }
+.table-brand .active-rule-name { max-width: clamp(85px, 16vw, 220px); text-overflow: ellipsis; overflow: hidden; }

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentProps } from 'react'
+import { useEffect, useMemo, useState, type ComponentProps } from 'react'
 import type { DeckId } from './data/boards/c1009-cards.ts'
 import { c1009Profile } from './data/boards/c1009-us-2017.ts'
 import { BANK, newSession, type Payment } from './game/ledger.ts'
@@ -13,6 +13,9 @@ import { SetupForm } from './features/setup/SetupForm.tsx'
 import { PaymentForm } from './features/bank/PaymentForm.tsx'
 import { accountName, Ledger } from './features/history/Ledger.tsx'
 import { RulesView } from './features/rules/RulesView.tsx'
+import { RuleLibraryPanel } from './features/rules/RuleLibraryPanel.tsx'
+import { readLibrary, resolveProfile, storeRulePack, profileOf, type SavedRulePack } from './features/rules/ruleLibrary.ts'
+import type { RulePack } from './game/rules/rule-pack.ts'
 import { BoardView } from './features/table/BoardView.tsx'
 import { BankCard, PlayerCards, TransferArrow, useTransferArrow } from './features/table/AccountCards.tsx'
 import { FloatingPanel } from './features/table/FloatingPanel.tsx'
@@ -25,10 +28,10 @@ import { createDemoSession, DEMO_STORAGE_KEY } from './features/demo/demoSession
 import { pendingPrompt } from './features/table/actionPrompts.ts'
 import { ProjectionSettlement } from './features/table/ProjectionSettlement.tsx'
 
-const { rules, board, decks } = c1009Profile
+const defaultRules = c1009Profile.rules
 type Prefill = ComponentProps<typeof PaymentForm>['initial']
 type Panel =
-  | { kind: 'bank' | 'history' | 'rules' | 'landing' | 'setup' }
+  | { kind: 'bank' | 'history' | 'rules' | 'landing' | 'setup' | 'rule-library' }
   | { kind: 'account'; id: string }
   | { kind: 'tile'; index: number }
   | { kind: 'unusual-move'; index: number; playerId: string; distance: number }
@@ -40,9 +43,6 @@ function readInitial(demo: boolean, storageKey: string): { session: TableSession
     if (demo && !session) {
       session = createDemoSession()
       saveSession(session, null, storageKey)
-    }
-    if (session && (session.rulePack.id !== rules.id || session.rulePack.revision !== rules.revision)) {
-      throw new Error('这份存档使用了不同规则版本，请在对应版本中打开。')
     }
     return { session, error: '' }
   } catch (error) {
@@ -68,6 +68,16 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
   const storageKey = demo ? DEMO_STORAGE_KEY : SESSION_STORAGE_KEY
   const [initial] = useState(() => readInitial(demo, storageKey))
   const [session, setSession] = useState(initial.session)
+  const [library, setLibrary] = useState<SavedRulePack[]>(() => {
+    try { return readLibrary() } catch { return [] }
+  })
+  const [selectedPack, setSelectedPack] = useState(initial.session?.rulePack.id ?? defaultRules.id)
+  const activeId = session?.rulePack.id ?? defaultRules.id
+  const activeRevision = session?.rulePack.revision ?? defaultRules.revision
+  const profile = useMemo(() => resolveProfile(library, activeId, activeRevision), [library, activeId, activeRevision])
+  const { rules, board, decks } = profile ?? c1009Profile
+  const setupRules = profileOf(library.find(item => item.id === selectedPack)).rules
+  const loadError = initial.error || (!profile ? '这局使用的规则包缺失。请打开规则库，导入当时导出的 JSON。' : '')
   const [panel, setPanel] = useState<Panel | null>(initial.session?.table.pending ? { kind: 'landing' } : null)
   const [panelError, setPanelError] = useState('')
   const [moveError, setMoveError] = useState('')
@@ -103,8 +113,8 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
     else playback.clear()
   }
 
-  function start(names: string[], balance: number) {
-    const next = addTable(newSession(rules, names, balance))
+  function start(names: string[], balance: number, openingRules: RulePack = setupRules) {
+    const next = addTable(newSession(openingRules, names, balance))
     function finish() {
       commit(next)
       setAutoOpenPending(false)
@@ -115,6 +125,22 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
     if (!session) return finish()
     setConfirmation({ title: '开始新对局？', description: '新对局会替换本机的棋盘、玩家和交易流水。', action: '替换并开始', run: finish })
   }
+
+  function savePack(pack: SavedRulePack) {
+    setLibrary(storeRulePack(pack))
+    setSelectedPack(pack.id)
+    if (session?.table.pending && pack.id === session.rulePack.id && !profile) setAutoOpenPending(true)
+  }
+
+  const setupForm = <>
+    <label className="field rule-pack-select"><span>对局规则包</span>
+      <select value={setupRules.id} onChange={event => setSelectedPack(event.target.value)}>
+        <option value={defaultRules.id}>{defaultRules.name}</option>
+        {library.map(pack => <option key={pack.id} value={pack.id}>{pack.name}</option>)}
+      </select>
+    </label>
+    <SetupForm key={setupRules.id} rules={setupRules} onStart={start} />
+  </>
 
   function resetDemo() {
     try {
@@ -139,7 +165,7 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
   }
 
   const arrow = useTransferArrow(transfer)
-  const mover = session?.players.find(player => player.id === session.table.activePlayerId)
+  const mover = profile && session?.players.find(player => player.id === session.table.activePlayerId)
   const pending = session?.table.pending
   const pendingText = session ? pendingPrompt(session, board) : undefined
   const reveal = playback.shownCard
@@ -223,11 +249,14 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
 
   let floating: { title: string; subtitle: string; body: React.ReactNode } | undefined
   if (panel?.kind === 'rules') {
-    floating = { title: 'C1009 规则', subtitle: '版本规则包', body: <div className="rules-in-float"><RulesView rules={rules} /></div> }
+    floating = { title: '规则详情', subtitle: '版本规则包', body: <div className="rules-in-float"><RulesView rules={rules} /></div> }
   }
-  if (session && panel) {
+  if (panel?.kind === 'rule-library') {
+    floating = { title: '规则库', subtitle: '拍照识别与规则包', body: <RuleLibraryPanel library={library} onSave={savePack} /> }
+  }
+  if (profile && session && panel) {
     if (panel.kind === 'setup') {
-      floating = { title: '设置新对局', subtitle: '重新开局', body: <SetupForm rules={rules} onStart={start} /> }
+      floating = { title: '设置新对局', subtitle: '重新开局', body: setupForm }
     }
     if (panel.kind === 'account') {
       const id = panel.id
@@ -317,11 +346,12 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
   return <div className="table-app">
     <a className="skip-link" href="#main">跳到主要内容</a>
     <header className="table-topbar"><div className="table-header-inner">
-      <div className="table-brand"><span className="table-brand-mark"><Icon name="dice" size={23} /></span><div><strong>大富翁助手</strong><small>游玩工作台 · C1009</small></div></div>
+      <div className="table-brand"><span className="table-brand-mark"><Icon name="dice" size={23} /></span><div><strong>大富翁助手</strong><small className="active-rule-name" title={rules.name}>{session && profile ? rules.name : '游玩工作台'}</small></div></div>
       <nav className="table-actions" aria-label="工作台操作">
         {demo && <span className="table-mode-tag">演示模式</span>}
-        <span className="status-pill" data-active={!!session && !stale}><span />{initial.error || stale ? '请检查存档' : session ? '已保存在本机' : '本机模式'}</span>
+        <span className="status-pill" data-active={!!session && !stale}><span />{loadError || stale ? '请检查存档' : session ? '已保存在本机' : '本机模式'}</span>
         <button type="button" className="button button-secondary" onClick={() => openPanel({ kind: 'rules' })}><Icon name="rules" size={16} />规则</button>
+        {!demo && <button type="button" className="button button-secondary" onClick={() => openPanel({ kind: 'rule-library' })}>规则库</button>}
         {demo ? <>
           {session && <button type="button" className="button button-secondary" onClick={resetDemo}>重置演示</button>}
           <button type="button" className="button button-secondary" onClick={() => switchMode(false)}>返回正式对局</button>
@@ -335,7 +365,7 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
     <main id="main" className="table-frame">
       {notice && <p role="status" className="notice">{notice}</p>}
       {moveError && <p role="alert" className="save-warning">{moveError}</p>}
-      {initial.error && <p role="alert" className="save-warning">{initial.error}</p>}
+      {loadError && <p role="alert" className="save-warning">{loadError}</p>}
       {stale && <div className="save-warning" role="alert">此对局已在其他标签页更新。<button type="button" className="text-button" onClick={() => window.location.reload()}>刷新并读取最新存档</button></div>}
       {session && mover ? <div className="table-layout">
         <aside className="table-rail" aria-label="玩家状态">
@@ -390,20 +420,20 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
         </section>
         <div className="content-grid">
           <section className="panel"><p className="eyebrow">新对局</p><h2>设置这局游戏</h2>
-            {!initial.error && <SetupForm rules={rules} onStart={start} />}
+            {!loadError && setupForm}
           </section>
           <section className="panel"><p className="eyebrow">快速试玩</p><h2>先走一圈看看</h2>
             <ol className="steps"><li><span>01</span><div><strong>拖动棋子</strong><p>在桌上掷骰，将对应棋子拖到目标格。</p></div></li>
               <li><span>02</span><div><strong>处理落地</strong><p>确定的款项自动入账，购地和骰点租金仍会弹出浮板。</p></div></li>
               <li><span>03</span><div><strong>拖出箭头</strong><p>从玩家或银行拖向收款方，再确认金额。</p></div></li></ol>
-            {!initial.error && <button type="button" className="button button-primary" onClick={() => {
-              try { start(['玩家甲', '玩家乙'], rules.setup.startingBalance) }
+            {!loadError && <button type="button" className="button button-primary" onClick={() => {
+              try { start(['玩家甲', '玩家乙'], defaultRules.setup.startingBalance, defaultRules) }
               catch (error) { setNotice(error instanceof Error ? error.message : '无法开始试玩。') }
             }}>用两位示例玩家试玩 <Icon name="arrow" size={17} /></button>}
           </section>
         </div>
       </div>}
-      <footer className="footer table-footer"><span>大富翁助手 · 实体桌游工作台</span><span>v0.5 · C1009</span></footer>
+      <footer className="footer table-footer"><span>大富翁助手 · 实体桌游工作台</span><span>v0.6</span></footer>
     </main>
     {arrow.drag && <TransferArrow drag={arrow.drag} />}
     {playback.payment && <SettlementArrow key={playback.payment.entry.id} settlement={playback.payment} />}

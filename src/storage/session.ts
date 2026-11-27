@@ -5,6 +5,7 @@ import { addTable, freshDeckState, type TableDeckState, type TableOperation, typ
 
 export const SESSION_STORAGE_KEY = 'monopoly-companion.session'
 const SAVE_VERSION = 3
+// 自定义规则包只改金额，棋盘格编号、顺序和牌组沿用该基线。
 const { board, decks } = c1009Profile
 const deckIds: readonly DeckId[] = ['chance', 'community-chest']
 type OldTable = Omit<TableState, keyof TableDeckState>

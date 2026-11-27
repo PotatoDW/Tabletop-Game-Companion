@@ -3,6 +3,7 @@ import { readFile, access } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { fileURLToPath } from 'node:url'
 import { extname, join } from 'node:path'
+import { handleRuleExtraction } from './deepseek-rules.mjs'
 
 const root = fileURLToPath(new URL('../dist/', import.meta.url))
 const index = join(root, 'index.html')
@@ -28,6 +29,7 @@ catch {
 // 固定本机地址让每次打开都能找到同一份浏览器存档。
 const server = createServer(async (request, response) => {
   const pathname = (request.url ?? '').split('?')[0]
+  if (pathname === '/api/rules/extract') return handleRuleExtraction(request, response)
   if (pathname === '/.monopoly-companion') {
     response.end(identity)
     return
