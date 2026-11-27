@@ -1,0 +1,34 @@
+import type { RulePack } from '../../game/rules/rule-pack.ts'
+
+// 版本规则包：每个版本的规则参数和棋盘事件集中维护在一份文件中。
+export const c1009US2017 = {
+  id: 'monopoly-c1009-us-2017',
+  revision: 1,
+  name: '大富翁美式经典版 C1009',
+  source: {
+    manual: 'Hasbro 101C100900（2017 年英文说明书）',
+    url: 'https://www.hasbro.com/common/documents/dad288661c4311ddbd0b0800200c9a66/97DF546B6BF64A70A2A759D3FA5BD804.pdf',
+  },
+  setup: { minPlayers: 2, maxPlayers: 6, startingBalance: 1500 },
+  turn: { diceCount: 2, diceSides: 6, consecutiveDoublesLimit: 3 },
+  auction: { openingBid: 10, minimumRaise: 1 },
+  rent: {
+    completeColorSetMultiplier: 2,
+    railroadByOwnedCount: [25, 50, 100, 200],
+    // 普通落到公用事业格时，C1009 使用重掷点数。
+    utility: { roll: 'reroll', multiplierByOwnedCount: [4, 10] },
+  },
+  buildings: { housesInBank: 32, hotelsInBank: 12, housesPerHotel: 4 },
+  mortgage: { redemptionInterestPercent: 10 },
+  jail: { releaseFee: 50, maxDoublesAttempts: 3 },
+  boardEvents: [
+    { id: 'go', name: '起点', trigger: 'land-or-pass', effect: { kind: 'bank-payment', direction: 'from-bank', amount: 200 } },
+    { id: 'income-tax', name: '所得税', trigger: 'land', effect: { kind: 'bank-payment', direction: 'to-bank', amount: 200 } },
+    { id: 'luxury-tax', name: '奢侈税', trigger: 'land', effect: { kind: 'bank-payment', direction: 'to-bank', amount: 100 } },
+    { id: 'free-parking', name: '免费停车', trigger: 'land', effect: { kind: 'none' } },
+    { id: 'chance', name: '机会', trigger: 'land', effect: { kind: 'draw-card', deck: 'chance' } },
+    { id: 'community-chest', name: '公益福利', trigger: 'land', effect: { kind: 'draw-card', deck: 'community-chest' } },
+    { id: 'just-visiting', name: '探监', trigger: 'land', effect: { kind: 'none' } },
+    { id: 'go-to-jail', name: '前往监狱', trigger: 'land', effect: { kind: 'send-to-jail' } },
+  ],
+} as const satisfies RulePack
