@@ -1,10 +1,17 @@
 import { c1009Profile } from '../data/boards/c1009-us-2017.ts'
+import type { DeckId } from '../data/boards/c1009-cards.ts'
 import { BANK, MAX_PAYMENT_NOTE_LENGTH, MAX_PLAYER_NAME_LENGTH, type Session } from '../game/ledger.ts'
-import { addTable, type TableSession, type TableState } from '../game/table.ts'
+import { addTable, freshDeckState, type TableDeckState, type TableOperation, type TableSession, type TableState } from '../game/table.ts'
 
 export const SESSION_STORAGE_KEY = 'monopoly-companion.session'
-const SAVE_VERSION = 2
-const { board } = c1009Profile
+const SAVE_VERSION = 3
+const { board, decks } = c1009Profile
+const deckIds: readonly DeckId[] = ['chance', 'community-chest']
+type OldTable = Omit<TableState, keyof TableDeckState>
+type SavedTable = Omit<TableSession, 'table' | 'operations'> & {
+  table: OldTable
+  operations: (Omit<TableOperation, 'before'> & { before: { table: OldTable; players: Session['players'] } })[]
+}
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -64,8 +71,43 @@ function isPosition(value: unknown): value is number {
   return isMoney(value) && value < board.length
 }
 
-function isTable(value: unknown, playerIds: ReadonlySet<string>): value is TableState {
+function hasCard(deck: unknown, cardId: unknown) {
+  return (deck === 'chance' || deck === 'community-chest') && decks[deck].some(card => card.id === cardId)
+}
+
+function isDeckState(value: Record<string, unknown>, playerIds: ReadonlySet<string>) {
+  if (!isObject(value.deckQueues) || !isObject(value.heldCards) || !Array.isArray(value.draws)) return false
+  const placed = new Set<string>()
+  for (const deck of deckIds) {
+    const queue = value.deckQueues[deck]
+    if (!Array.isArray(queue)) return false
+    for (const id of queue) {
+      const key = deck + ':' + String(id)
+      if (!hasCard(deck, id) || placed.has(key)) return false
+      placed.add(key)
+    }
+  }
+  for (const [id, cards] of Object.entries(value.heldCards)) {
+    if (!playerIds.has(id) || !Array.isArray(cards)) return false
+    for (const card of cards) {
+      if (!isObject(card) || !hasCard(card.deck, card.cardId)) return false
+      const key = String(card.deck) + ':' + String(card.cardId)
+      if (placed.has(key)) return false
+      placed.add(key)
+    }
+  }
+  const drawIds = new Set<string>()
+  for (const draw of value.draws) {
+    if (!isObject(draw) || !isNonemptyText(draw.id) || drawIds.has(draw.id) || !hasCard(draw.deck, draw.cardId)
+      || typeof draw.playerId !== 'string' || !playerIds.has(draw.playerId)) return false
+    drawIds.add(draw.id)
+  }
+  return true
+}
+
+function isTable(value: unknown, playerIds: ReadonlySet<string>, requireDecks: boolean): value is OldTable {
   if (!isObject(value) || !isObject(value.positions) || !isObject(value.properties)) return false
+  if (requireDecks && !isDeckState(value, playerIds)) return false
   if (typeof value.activePlayerId !== 'string' || !playerIds.has(value.activePlayerId)) return false
   if (Object.keys(value.positions).length !== playerIds.size) return false
   for (const id of playerIds) {
@@ -85,23 +127,38 @@ function isTable(value: unknown, playerIds: ReadonlySet<string>): value is Table
   if (!isObject(pending) || typeof pending.playerId !== 'string' || !playerIds.has(pending.playerId)
     || !isPosition(pending.tileIndex) || (pending.steps !== undefined && (!isMoney(pending.steps) || pending.steps === 0))) return false
   const tile = board[pending.tileIndex]
-  if (pending.kind === 'jail') return tile.kind === 'event' && tile.eventId === 'go-to-jail'
+  if (pending.kind === 'jail') {
+    const current = board[value.positions[pending.playerId] as number]
+    return current.kind === 'event' && current.eventId === 'just-visiting'
+      && tile.kind === 'event' && ['go-to-jail', 'chance', 'community-chest'].includes(tile.eventId)
+  }
   if (value.positions[pending.playerId] !== pending.tileIndex) return false
+  if (pending.kind === 'card-payment') {
+    return requireDecks && tile.kind === 'event' && ['chance', 'community-chest'].includes(tile.eventId)
+      && isNonemptyText(pending.cardTitle) && Array.isArray(pending.payments) && pending.payments.length > 0
+      && pending.payments.every(payment => isObject(payment)
+        && typeof payment.from === 'string' && (payment.from === BANK || playerIds.has(payment.from))
+        && typeof payment.to === 'string' && (payment.to === BANK || playerIds.has(payment.to)) && payment.from !== payment.to
+        && isMoney(payment.amount) && payment.amount > 0 && typeof payment.note === 'string' && payment.note.length <= MAX_PAYMENT_NOTE_LENGTH)
+  }
   if (pending.kind === 'tax' || pending.kind === 'card') return tile.kind === 'event'
   if (pending.kind === 'purchase') return tile.kind !== 'event' && !Object.hasOwn(value.properties, tile.id)
   if (pending.kind === 'rent' && tile.kind !== 'event') {
     const property = value.properties[tile.id]
     return isObject(property) && property.ownerId !== pending.playerId && property.mortgaged === false
+      && (pending.rentMultiplier === undefined || (requireDecks && tile.kind !== 'street' && isMoney(pending.rentMultiplier) && pending.rentMultiplier > 0))
   }
   return false
 }
 
-function isTableSession(value: unknown): value is TableSession {
+function isTableSession(value: unknown, requireDecks: true): value is TableSession
+function isTableSession(value: unknown, requireDecks: false): value is SavedTable
+function isTableSession(value: unknown, requireDecks: boolean): value is SavedTable {
   if (!isObject(value)) return false
   const { table, operations } = value
   if (!isSession(value, false) || !Array.isArray(operations) || operations.length > value.revision) return false
   const playerIds = new Set(value.players.map(player => player.id))
-  if (!isTable(table, playerIds)) return false
+  if (!isTable(table, playerIds, requireDecks)) return false
 
   const operationIds = new Set<string>()
   const availableEntries = new Set(value.entries.filter(entry => !entry.undoneAt).map(entry => entry.id))
@@ -110,13 +167,24 @@ function isTableSession(value: unknown): value is TableSession {
       || !isNonemptyText(operation.label) || !isObject(operation.before) || !Array.isArray(operation.entryIds)) return false
     const beforeIds = getPlayerIds(operation.before.players)
     if (!beforeIds || beforeIds.size !== playerIds.size || [...playerIds].some(id => !beforeIds.has(id))
-      || !isTable(operation.before.table, playerIds)) return false
+      || !isTable(operation.before.table, playerIds, requireDecks)) return false
     for (const id of operation.entryIds) {
       if (typeof id !== 'string' || !availableEntries.delete(id)) return false
     }
     operationIds.add(operation.id)
   }
   return true
+}
+
+function upgradeV2(session: SavedTable): TableSession {
+  return {
+    ...session,
+    table: { ...session.table, ...freshDeckState() },
+    operations: session.operations.map(operation => ({
+      ...operation,
+      before: { ...operation.before, table: { ...operation.before.table, ...freshDeckState() } },
+    })),
+  }
 }
 
 export function loadSession(): TableSession | null {
@@ -137,7 +205,9 @@ export function loadSession(): TableSession | null {
   if (isObject(parsed)) {
     // 旧版没有棋盘位置或地产归属。保留已有账户和流水，棋子从起点开始。
     if (parsed.version === 1 && isSession(parsed.session, true)) return addTable(parsed.session)
-    if (parsed.version === SAVE_VERSION && isTableSession(parsed.session)) return parsed.session
+    // 旧棋盘和撤销快照补齐牌堆字段，其他数据原样保留。
+    if (parsed.version === 2 && isTableSession(parsed.session, false)) return upgradeV2(parsed.session)
+    if (parsed.version === SAVE_VERSION && isTableSession(parsed.session, true)) return parsed.session
   }
   throw new Error('本地存档格式无效或版本不兼容，原始数据已保留。')
 }
@@ -150,7 +220,7 @@ export function saveSession(next: TableSession, expected: TableSession | null): 
   }
 
   const revision = expected && expected.id === next.id ? expected.revision + 1 : 0
-  if (next.revision !== revision || !isTableSession(next)) {
+  if (next.revision !== revision || !isTableSession(next, true)) {
     throw new Error('本次操作生成的存档无效，原有存档已保留。')
   }
   try {

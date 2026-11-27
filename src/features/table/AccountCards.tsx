@@ -1,5 +1,5 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import { BANK, type Session } from '../../game/ledger.ts'
+import { BANK, type LedgerEntry, type Session } from '../../game/ledger.ts'
 import { Icon } from '../../components/Icon.tsx'
 import { playerColor } from './BoardView.tsx'
 
@@ -100,22 +100,29 @@ type CardsProps = {
   onAccount: (id: string) => void
   onTransfer: (from: string, to?: string) => void
   arrow: ReturnType<typeof useTransferArrow>
+  shownBalance?: (playerId: string, actual: number) => number
+  posted?: LedgerEntry
 }
 
-export function PlayerCards({ players, namesOfPositions, propertyCounts, activeId, onAccount, onTransfer, arrow }: CardsProps) {
+export function PlayerCards({ players, namesOfPositions, propertyCounts, activeId, onAccount, onTransfer, arrow, shownBalance, posted }: CardsProps) {
   return <div className="table-player-list">
-    {players.map((player, index) => <article className="table-account" data-table-account={player.id}
+    {players.map((player, index) => {
+      const delta = posted?.to === player.id ? posted.amount : posted?.from === player.id ? -posted.amount : 0
+      return <article className="table-account" data-table-account={player.id}
       data-target={arrow.drag?.target === player.id} data-active={player.id === activeId} key={player.id}>
       <button type="button" className="account-detail" onClick={() => onAccount(player.id)} aria-label={`查看 ${player.name} 详情`}>
         <span className="account-ident"><span className="account-dot" style={{ background: playerColor(index) }}>{index + 1}</span>
           <strong>{player.name}</strong>{player.id === activeId && <span className="account-active">当前</span>}</span>
-        <span className="account-money">¤ {player.balance.toLocaleString('zh-CN')}</span>
+        <span className="account-money">¤ {(shownBalance?.(player.id, player.balance) ?? player.balance).toLocaleString('zh-CN')}
+          {!!delta && <span key={posted?.id} className={`account-delta ${delta > 0 ? 'positive' : 'negative'}`}>{delta > 0 ? '+' : '−'}{Math.abs(delta).toLocaleString('zh-CN')}</span>}
+        </span>
         <span className="account-meta">{namesOfPositions[player.id] ?? '起点'} · {propertyCounts[player.id] ?? 0} 处地产</span>
       </button>
       <button type="button" className="account-link" aria-label={`从 ${player.name} 发起转账`} {...arrow.handle(player.id, () => onTransfer(player.id))}>
         <Icon name="arrow" size={16} /> 拉出转账箭头
       </button>
-    </article>)}
+    </article>
+    })}
   </div>
 }
 

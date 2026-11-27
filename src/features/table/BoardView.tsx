@@ -1,4 +1,5 @@
-import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import type { BoardTile, StreetGroup } from '../../data/boards/c1009-board.ts'
 import '../../styles/board.css'
 
@@ -16,6 +17,17 @@ const eventSymbols: Record<string, string> = {
 
 type Player = { id: string; name: string; balance: number }
 type Property = { ownerId: string; buildings: number; mortgaged: boolean }
+type Point = { x: number; y: number }
+type Drag = {
+  source: HTMLButtonElement
+  playerId: string
+  tileIndex: number
+  pointerId: number
+  start: Point
+  end: Point
+  moved: boolean
+}
+type Arrow = { start: Point; end: Point; target?: number }
 
 type Props = {
   board: readonly BoardTile[]
@@ -24,6 +36,8 @@ type Props = {
   properties: Readonly<Record<string, Property>>
   activePlayerId: string
   onTile: (index: number) => void
+  onMove: (playerId: string, tileIndex: number) => void
+  movementBlocked?: boolean
   children?: ReactNode
 }
 
@@ -46,23 +60,171 @@ function eventSymbol(tile: BoardTile) {
   return undefined
 }
 
-export function BoardView({ board, players, positions, properties, activePlayerId, onTile, children }: Props) {
+function tileAt(area: HTMLElement | null, point: Point) {
+  const element = document.elementFromPoint(point.x, point.y)?.closest<HTMLElement>('[data-board-index]')
+  if (!element || !area?.contains(element)) return undefined
+  return Number(element.dataset.boardIndex)
+}
+
+function MovementArrow({ arrow }: { arrow: Arrow }) {
+  const id = `piece-arrow-${useId().replace(/:/g, '')}`
+  const { start, end, target } = arrow
+  const dx = end.x - start.x
+  const dy = end.y - start.y
+  const lift = Math.min(95, Math.hypot(dx, dy) * 0.22)
+  const path = `M ${start.x} ${start.y} C ${start.x + dx * .25} ${start.y + dy * .2 - lift}, ${start.x + dx * .78} ${end.y - lift}, ${end.x} ${end.y}`
+  const color = target === undefined ? '#ff936d' : '#ffd18c'
+  // 放在页面根部，避免棋盘滚动区裁掉指向箭头。
+  return createPortal(<svg className="board-movement-arrow" aria-hidden="true">
+    <defs>
+      <marker id={id} markerWidth="22" markerHeight="22" refX="19" refY="11" markerUnits="userSpaceOnUse" orient="auto">
+        <path d="M0 0L22 11L0 22L5 11Z" fill={color} />
+      </marker>
+    </defs>
+    <circle cx={start.x} cy={start.y} r="7" fill={color} />
+    <path d={path} stroke="#3a221f" strokeWidth="10" fill="none" strokeLinecap="round" opacity=".75" />
+    <path d={path} stroke={color} strokeWidth="5.5" fill="none" strokeLinecap="round" markerEnd={`url(#${id})`} />
+  </svg>, document.body)
+}
+
+function edgeVelocity(position: number, lower: number, upper: number) {
+  const edge = 36
+  if (position < lower - edge || position > upper + edge) return 0
+  if (position < lower + edge) return -Math.min(12, (lower + edge - position) / 3)
+  if (position > upper - edge) return Math.min(12, (position - upper + edge) / 3)
+  return 0
+}
+
+export function BoardView({ board, players, positions, properties, activePlayerId, onTile, onMove, movementBlocked = false, children }: Props) {
   const playerIndices = new Map(players.map((player, index) => [player.id, index]))
   const scrollArea = useRef<HTMLDivElement>(null)
+  const drag = useRef<Drag | null>(null)
+  const frame = useRef(0)
+  const suppressClick = useRef('')
+  const [selected, setSelected] = useState<string | null>(null)
+  const [arrow, setArrow] = useState<Arrow | null>(null)
 
   useEffect(() => {
     const area = scrollArea.current
     if (!area) return
     const center = () => { area.scrollLeft = (area.scrollWidth - area.clientWidth) / 2 }
     center()
-    // 屏幕旋转或窗口缩放后，让中央回合区回到可见范围。
     const observer = new ResizeObserver(center)
     observer.observe(area)
-    return () => observer.disconnect()
+    return () => {
+      observer.disconnect()
+      cancelAnimationFrame(frame.current)
+    }
   }, [])
 
+  useEffect(() => {
+    if (!movementBlocked) return
+    drag.current = null
+    cancelAnimationFrame(frame.current)
+    frame.current = 0
+    setSelected(null)
+    setArrow(null)
+  }, [movementBlocked])
+
+  function updateArrow(current: Drag) {
+    const bounds = current.source.getBoundingClientRect()
+    const area = scrollArea.current
+    const visible = area?.getBoundingClientRect()
+    const start = visible ? {
+      x: Math.max(visible.left, Math.min(visible.right, bounds.left + bounds.width / 2)),
+      y: Math.max(0, Math.min(window.innerHeight, bounds.top + bounds.height / 2)),
+    } : current.start
+    const target = tileAt(area, current.end)
+    setArrow({ start, end: current.end, target: target === current.tileIndex ? undefined : target })
+  }
+
+  function panNearEdge() {
+    frame.current = 0
+    const current = drag.current
+    const area = scrollArea.current
+    if (!current?.moved || !area) return
+    const visible = area.getBoundingClientRect()
+    const { x, y } = current.end
+    const dx = edgeVelocity(x, visible.left, visible.right)
+    const dy = edgeVelocity(y, 0, window.innerHeight)
+    if (!dx && !dy) return
+
+    // 窄屏拖到棋盘边缘时，给棋盘留出平移空间。
+    const previousLeft = area.scrollLeft
+    const previousTop = window.scrollY
+    if (dx) area.scrollLeft += dx
+    if (dy) window.scrollBy(0, dy)
+    if (area.scrollLeft !== previousLeft || window.scrollY !== previousTop) {
+      updateArrow(current)
+      frame.current = requestAnimationFrame(panNearEdge)
+    }
+  }
+
+  function begin(event: ReactPointerEvent<HTMLButtonElement>, playerId: string, tileIndex: number) {
+    if (movementBlocked || event.button !== 0 || drag.current) return
+    const source = event.currentTarget
+    source.setPointerCapture(event.pointerId)
+    const start = { x: event.clientX, y: event.clientY }
+    suppressClick.current = ''
+    drag.current = { source, playerId, tileIndex, pointerId: event.pointerId, start, end: start, moved: false }
+  }
+
+  function move(event: ReactPointerEvent<HTMLButtonElement>) {
+    const current = drag.current
+    if (!current || event.pointerId !== current.pointerId) return
+    current.end = { x: event.clientX, y: event.clientY }
+    if (!current.moved && Math.hypot(current.end.x - current.start.x, current.end.y - current.start.y) < 7) return
+    current.moved = true
+    updateArrow(current)
+    if (!frame.current) frame.current = requestAnimationFrame(panNearEdge)
+  }
+
+  function cancel(pointerId?: number) {
+    const current = drag.current
+    if (!current || (pointerId !== undefined && current.pointerId !== pointerId)) return
+    drag.current = null
+    cancelAnimationFrame(frame.current)
+    frame.current = 0
+    setArrow(null)
+    if (current.source.hasPointerCapture(current.pointerId)) current.source.releasePointerCapture(current.pointerId)
+  }
+
+  function finish(event: ReactPointerEvent<HTMLButtonElement>) {
+    const current = drag.current
+    if (!current || event.pointerId !== current.pointerId) return
+    const end = { x: event.clientX, y: event.clientY }
+    const moved = current.moved || Math.hypot(end.x - current.start.x, end.y - current.start.y) >= 7
+    const target = moved ? tileAt(scrollArea.current, end) : undefined
+    cancel(event.pointerId)
+    if (!moved) return
+    // 捕获期间释放指针还可能生成一次点击。
+    suppressClick.current = current.playerId
+    setSelected(null)
+    if (!movementBlocked && target !== undefined && target !== current.tileIndex) onMove(current.playerId, target)
+  }
+
+  function chooseTile(index: number) {
+    if (!selected || movementBlocked) {
+      onTile(index)
+      return
+    }
+    setSelected(null)
+    if (positions[selected] !== index) onMove(selected, index)
+  }
+
+  const selectedPlayer = players.find(player => player.id === selected)
+
   return (
-    <section className="monopoly-board-shell" aria-label="游戏棋盘">
+    <section className="monopoly-board-shell" aria-label="游戏棋盘" onKeyDown={event => {
+      if (event.key === 'Escape' && (drag.current || selected)) {
+        event.stopPropagation()
+        cancel()
+        setSelected(null)
+      }
+    }}>
+      <p className="board-selection-status" role="status">{selectedPlayer
+        ? `已选择${selectedPlayer.name}，点击目标棋格移动。`
+        : '拖动棋子到目标格，也可点选棋子后点击目标格。'}</p>
       <div ref={scrollArea} className="monopoly-board-scroll">
         <div className="monopoly-board">
           <div className="board-center">
@@ -91,9 +253,8 @@ export function BoardView({ board, players, positions, properties, activePlayerI
             } as CSSProperties
 
             return (
-              <button
-                type="button"
-                className="board-tile"
+              <div className="board-tile"
+                data-board-index={index}
                 data-kind={tile.kind}
                 data-event={tile.kind === 'event' ? tile.eventId : undefined}
                 data-corner={index % 10 === 0}
@@ -101,12 +262,15 @@ export function BoardView({ board, players, positions, properties, activePlayerI
                 data-active={isActive}
                 data-occupied={occupants.length > 0}
                 data-mortgaged={property?.mortgaged || undefined}
+                data-drop-target={arrow?.target === index || undefined}
                 key={tile.id}
                 style={style}
-                title={description}
-                aria-label={description}
-                onClick={() => onTile(index)}
               >
+                <button type="button" className="board-tile-inspect"
+                  aria-label={description}
+                  title={description}
+                  onClick={() => chooseTile(index)}
+                />
                 {tile.kind === 'street' && <span className="board-tile-band" aria-hidden="true" />}
                 <span className="board-tile-caption" aria-hidden="true">
                   {symbol && <span className="board-tile-symbol">{symbol}</span>}
@@ -121,19 +285,42 @@ export function BoardView({ board, players, positions, properties, activePlayerI
                   </span>
                 ) : <span className="board-tile-price" aria-hidden="true">¤ {tile.price}</span>)}
                 {occupants.length > 0 && (
-                  <span className="board-tokens" data-crowded={occupants.length > 4} aria-hidden="true">
+                  <span className="board-tokens" data-crowded={occupants.length > 3}>
                     {occupants.map(player => {
                       const playerIndex = playerIndices.get(player.id) ?? 0
-                      return <span key={player.id} style={{ background: playerColor(playerIndex) }} className="board-token" data-current={player.id === activePlayerId}>{playerIndex + 1}</span>
+                      return <button
+                        type="button"
+                        key={player.id}
+                        style={{ background: playerColor(playerIndex) }}
+                        className="board-token"
+                        data-piece-id={player.id}
+                        data-current={player.id === activePlayerId}
+                        aria-label={`${player.name}棋子，当前位置${tile.name}`}
+                        aria-pressed={selected === player.id}
+                        disabled={movementBlocked}
+                        onPointerDown={event => begin(event, player.id, index)}
+                        onPointerMove={move}
+                        onPointerUp={finish}
+                        onPointerCancel={event => cancel(event.pointerId)}
+                        onLostPointerCapture={event => cancel(event.pointerId)}
+                        onClick={event => {
+                          if (event.detail && suppressClick.current === player.id) {
+                            suppressClick.current = ''
+                            return
+                          }
+                          setSelected(previous => previous === player.id ? null : player.id)
+                        }}
+                      >{playerIndex + 1}</button>
                     })}
                   </span>
                 )}
-              </button>
+              </div>
             )
           })}
         </div>
       </div>
       <p className="board-pan-hint">向两侧滑动查看整张棋盘</p>
+      {arrow && <MovementArrow arrow={arrow} />}
     </section>
   )
 }

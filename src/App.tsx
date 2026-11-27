@@ -1,8 +1,9 @@
 import { useEffect, useState, type ComponentProps } from 'react'
+import type { DeckId } from './data/boards/c1009-cards.ts'
 import { c1009Profile } from './data/boards/c1009-us-2017.ts'
 import { BANK, newSession, type Payment } from './game/ledger.ts'
 import {
-  addTable, changeBuildings, movePlayer, moveToken, payAtTable, settleLanding, undoLabel, undoTable,
+  addTable, changeBuildings, movePlayerTo, moveToken, payAtTable, settleLanding, undoLabel, undoTable,
   type TableSession,
 } from './game/table.ts'
 import { loadSession, saveSession, SESSION_STORAGE_KEY } from './storage/session.ts'
@@ -16,8 +17,10 @@ import { BoardView } from './features/table/BoardView.tsx'
 import { BankCard, PlayerCards, TransferArrow, useTransferArrow } from './features/table/AccountCards.tsx'
 import { FloatingPanel } from './features/table/FloatingPanel.tsx'
 import { LandingDetails, PlayerDetails, TileDetails } from './features/table/TableDetails.tsx'
+import { CardDecks } from './features/table/CardDecks.tsx'
+import { SettlementArrow, useSettlementQueue } from './features/table/SettlementArrow.tsx'
 
-const { rules, board } = c1009Profile
+const { rules, board, decks } = c1009Profile
 const currency = new Intl.NumberFormat('zh-CN')
 type Prefill = ComponentProps<typeof PaymentForm>['initial']
 type Panel =
@@ -43,11 +46,12 @@ export function App() {
   const [session, setSession] = useState(initial.session)
   const [panel, setPanel] = useState<Panel | null>(initial.session?.table.pending ? { kind: 'landing' } : null)
   const [panelError, setPanelError] = useState('')
-  const [turnError, setTurnError] = useState('')
+  const [moveError, setMoveError] = useState('')
   const [notice, setNotice] = useState('')
   const [stale, setStale] = useState(false)
-  const [selectedMover, setSelectedMover] = useState('')
-  const [steps, setSteps] = useState('')
+  const [reveals, setReveals] = useState<TableSession['table']['draws']>([])
+  const [autoOpenPending, setAutoOpenPending] = useState(false)
+  const settlements = useSettlementQueue()
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null)
 
   useEffect(() => {
@@ -67,20 +71,32 @@ export function App() {
     setPanel(next)
   }
 
-  function commit(next: TableSession) {
+  function commit(next: TableSession, effects?: { automatic?: boolean; cardRevealed?: boolean }) {
     if (stale) throw new Error('本局已在其他标签页更新，请刷新后继续。')
     // 先保存完整对局，再更新棋盘和余额。
     saveSession(next, session)
     setSession(next)
+    if (next.id !== session?.id) {
+      settlements.clear()
+      return
+    }
+    const entries = next.entries.slice(0, next.entries.length - session.entries.length).reverse()
+    settlements.enqueue(entries.map((entry, index) => ({
+      entry,
+      fromName: accountName(next, entry.from),
+      toName: accountName(next, entry.to),
+      automatic: effects?.automatic ?? false,
+      delay: index === 0 && effects?.cardRevealed ? 520 : 0,
+    })))
   }
 
   function start(names: string[], balance: number) {
     const next = addTable(newSession(rules, names, balance))
     function finish() {
       commit(next)
-      setSelectedMover('')
-      setSteps('')
-      setTurnError('')
+      setReveals([])
+      setAutoOpenPending(false)
+      setMoveError('')
       setNotice('新对局已开始。')
       openPanel(null)
     }
@@ -97,24 +113,38 @@ export function App() {
   }
 
   const arrow = useTransferArrow(transfer)
-  const mover = session?.players.find(player => player.id === selectedMover)
-    ?? session?.players.find(player => player.id === session.table.activePlayerId)
-  const currentTile = mover && session ? board[session.table.positions[mover.id]] : undefined
+  const mover = session?.players.find(player => player.id === session.table.activePlayerId)
   const pending = session?.table.pending
+  const reveal = reveals[0]
+  const revealedCard = reveal ? decks[reveal.deck].find(card => card.id === reveal.cardId) : undefined
 
-  function recordMove() {
-    if (!session || !mover) return
+  function availableCards(deck: DeckId) {
+    const queue = session?.table.deckQueues[deck]
+    if (queue?.length) return queue.length
+    const held = Object.values(session?.table.heldCards ?? {}).flat().filter(card => card.deck === deck).length
+    return decks[deck].length - held
+  }
+
+  useEffect(() => {
+    if (!autoOpenPending || reveals.length || settlements.queued) return
+    setAutoOpenPending(false)
+    if (pending) setPanel(current => current ?? { kind: 'landing' })
+  }, [autoOpenPending, reveals.length, settlements.queued, pending])
+
+  function recordMove(playerId: string, targetIndex: number) {
+    if (!session || settlements.queued || reveals.length) return
     try {
-      if (!/^\d+$/.test(steps.trim())) throw new Error('请填写实体双骰的点数合计。')
-      const next = movePlayer(session, rules, board, mover.id, Number(steps))
-      commit(next)
-      setSteps('')
-      setTurnError('')
-      const location = board[next.table.positions[mover.id]].name
-      const payments = next.entries.slice(0, next.entries.length - session.entries.length)
-      setNotice(`${mover.name} 到达${location}${payments.length ? `，已记账 ${payments.length} 笔` : ''}。`)
-      if (next.table.pending) openPanel({ kind: 'landing' })
-    } catch (error) { setTurnError(error instanceof Error ? error.message : '无法记录移动。') }
+      const next = movePlayerTo(session, rules, board, decks, playerId, targetIndex)
+      if (next === session) return
+      const newDraws = next.table.draws
+      commit(next, { automatic: true, cardRevealed: newDraws.length > 0 })
+      setReveals(newDraws)
+      setMoveError('')
+      const location = board[next.table.positions[playerId]].name
+      const payments = next.entries.length - session.entries.length
+      setNotice(`${accountName(next, playerId)} 到达${location}${payments ? `，自动入账 ${payments} 笔` : ''}。`)
+      setAutoOpenPending(!!next.table.pending)
+    } catch (error) { setMoveError(error instanceof Error ? error.message : '无法记录移动。') }
   }
 
   function pay(payment: Payment) {
@@ -146,8 +176,10 @@ export function App() {
       run: () => {
         const next = undoTable(current)
         commit(next)
-        setSelectedMover('')
-        setTurnError('')
+        settlements.clear()
+        setReveals([])
+        setAutoOpenPending(false)
+        setMoveError('')
         setNotice('已撤销最近一步。')
         openPanel(next.table.pending ? { kind: 'landing' } : null)
       },
@@ -186,7 +218,7 @@ export function App() {
             mode: 'expense', playerId: pending?.playerId ?? mover?.id, amount: rules.jail.releaseFee, note: '出狱费用',
           } })}>出狱费用<strong>¤ {rules.jail.releaseFee}</strong></button>
         </div>
-        <p className="muted">起点奖励和税费通常会在记录骰点时入账。补记选项用于处理实体卡牌或更正漏记。</p>
+        <p className="muted">起点奖励、固定租金和税费会随走棋结算。补记选项用于更正漏记。</p>
         {pending && <button className="text-button" type="button" onClick={() => openPanel({ kind: 'landing' })}>返回待结算事件</button>}
       </div> }
     }
@@ -232,49 +264,51 @@ export function App() {
     </div></header>
     <main id="main" className="table-frame">
       {notice && <p role="status" className="notice">{notice}</p>}
+      {moveError && <p role="alert" className="save-warning">{moveError}</p>}
       {initial.error && <p role="alert" className="save-warning">{initial.error}</p>}
       {stale && <div className="save-warning" role="alert">此对局已在其他标签页更新。<button type="button" className="text-button" onClick={() => window.location.reload()}>刷新并读取最新存档</button></div>}
       {session && mover ? <div className="table-layout">
         <aside className="table-rail" aria-label="玩家状态">
           <p className="table-rail-title">本局玩家 · {session.players.length} 人</p>
           <PlayerCards players={session.players} namesOfPositions={positionNames} propertyCounts={propertyCounts} activeId={mover.id}
-            arrow={arrow} onAccount={id => openPanel({ kind: 'account', id })} onTransfer={transfer} />
+            arrow={arrow} onAccount={id => openPanel({ kind: 'account', id })} onTransfer={transfer}
+            shownBalance={settlements.displayedBalance} posted={settlements.posted} />
         </aside>
         <section className="table-board-wrap" aria-label="游玩棋盘">
           <BoardView board={board} players={session.players} positions={session.table.positions} properties={session.table.properties}
-            activePlayerId={mover.id} onTile={index => openPanel({ kind: 'tile', index })}>
-            <div className="turn-panel">
-              <p className="eyebrow">当前操作</p><h2>{mover.name}</h2>
-              <p className="turn-location">所在位置 · {currentTile?.name}</p>
-              {pending ? <>
-                <p className="turn-pending">待处理 · {board[pending.tileIndex].name}</p>
-                <button type="button" className="button button-primary" onClick={() => openPanel({ kind: 'landing' })}>继续结算</button>
-              </> : <form className="turn-panel-form" onSubmit={event => { event.preventDefault(); recordMove() }}>
-                <div className="turn-inputs">
-                  <label className="field"><span>移动玩家</span><select value={mover.id} onChange={event => { setSelectedMover(event.target.value); setTurnError('') }}>
-                    {session.players.map(player => <option key={player.id} value={player.id}>{player.name}</option>)}
-                  </select></label>
-                  <label className="field"><span>实体骰点合计</span><input value={steps} inputMode="numeric" onChange={event => { setSteps(event.target.value); setTurnError('') }} placeholder="2–12" /></label>
-                </div>
-                {turnError && <p role="alert" className="form-error">{turnError}</p>}
-                <div className="turn-controls"><button type="submit" className="button button-primary" disabled={stale}>移动并处理 <Icon name="arrow" size={16} /></button></div>
-              </form>}
-              <p className="turn-tip">在实体棋盘掷骰。点棋格可查详情或校正棋子。</p>
-            </div>
+            activePlayerId={mover.id} onTile={index => openPanel({ kind: 'tile', index })} onMove={recordMove}
+            movementBlocked={!!pending || stale || settlements.queued || reveals.length > 0}>
+            <CardDecks
+              remaining={{
+                chance: availableCards('chance'),
+                'community-chest': availableCards('community-chest'),
+              }}
+              revealed={reveal && revealedCard ? {
+                deck: reveal.deck, title: revealedCard.title, description: revealedCard.description,
+                playerName: accountName(session, reveal.playerId),
+              } : undefined}
+              onDismiss={() => setReveals([])}
+              onNext={reveals.length > 1 ? () => setReveals(items => items.slice(1)) : undefined}
+            />
           </BoardView>
         </section>
         <aside className="table-rail table-rail-tools" aria-label="银行与快捷操作">
           <p className="table-rail-title">桌边工具</p>
           <BankCard arrow={arrow} onAccount={() => openPanel({ kind: 'bank' })} onTransfer={transfer} />
           <div className="rail-tools">
+            {pending && <button type="button" className="button table-pending-button" onClick={() => {
+              setAutoOpenPending(false)
+              openPanel({ kind: 'landing' })
+            }}>处理待结算事项</button>}
             <button type="button" className="button button-secondary" onClick={() => openPanel({ kind: 'history' })}><Icon name="history" size={16} />查看流水</button>
             <button type="button" className="button button-secondary" onClick={askUndo} disabled={!latestAction || stale}><Icon name="undo" size={16} />撤销最近一步</button>
           </div>
-          <p className="rail-help">拖动付款方卡片上的箭头，放到收款方卡片。也可以点击箭头选择账户。</p>
+          <p className="table-context"><strong>拖动棋子</strong><br />把编号棋子拖到实体走棋的目标格，也可点选棋子再点目标格。</p>
+          <p className="rail-help">私下交易可拖动付款方卡片上的箭头，放到收款方卡片。</p>
         </aside>
       </div> : <div className="table-intro">
         <section className="hero">
-          <div className="hero-copy"><span className="hero-chip"><span />实体桌游 · C1009</span><h1>围桌开局</h1><p>把棋盘、玩家和银行放在同一张桌上。<br />实体掷骰，助手记录位置与结算。</p></div>
+          <div className="hero-copy"><span className="hero-chip"><span />实体桌游 · C1009</span><h1>围桌开局</h1><p>把棋盘、玩家和银行放在同一张桌上。<br />拖动棋子，助手记录位置并结算。</p></div>
           <div className="hero-art" aria-hidden="true"><div className="art-orbit" /><div className="art-board"><span/><span/><span/><span/><span/><span/><span/><span/><div className="art-board-center"><Icon name="bank" size={54} /></div></div><div className="art-die"><Icon name="dice" size={50} /></div><div className="art-coin">¤</div></div>
         </section>
         <div className="content-grid">
@@ -282,8 +316,8 @@ export function App() {
             {!initial.error && <SetupForm rules={rules} onStart={start} />}
           </section>
           <section className="panel"><p className="eyebrow">快速试玩</p><h2>先走一圈看看</h2>
-            <ol className="steps"><li><span>01</span><div><strong>记录骰点</strong><p>从棋盘中央选择玩家，输入实体骰点。</p></div></li>
-              <li><span>02</span><div><strong>处理落地</strong><p>在浮板里购买地产、确认租金或处理卡牌。</p></div></li>
+            <ol className="steps"><li><span>01</span><div><strong>拖动棋子</strong><p>在桌上掷骰，将对应棋子拖到目标格。</p></div></li>
+              <li><span>02</span><div><strong>处理落地</strong><p>确定的款项自动入账，购地和骰点租金仍会弹出浮板。</p></div></li>
               <li><span>03</span><div><strong>拖出箭头</strong><p>从玩家或银行拖向收款方，再确认金额。</p></div></li></ol>
             {!initial.error && <button type="button" className="button button-primary" onClick={() => {
               try { start(['玩家甲', '玩家乙'], rules.setup.startingBalance) }
@@ -292,9 +326,10 @@ export function App() {
           </section>
         </div>
       </div>}
-      <footer className="footer table-footer"><span>大富翁助手 · 实体桌游工作台</span><span>v0.2 · C1009</span></footer>
+      <footer className="footer table-footer"><span>大富翁助手 · 实体桌游工作台</span><span>v0.3 · C1009</span></footer>
     </main>
     {arrow.drag && <TransferArrow drag={arrow.drag} />}
+    {settlements.current && <SettlementArrow key={settlements.current.entry.id} settlement={settlements.current} />}
     {floating && <FloatingPanel key={panel?.kind} title={floating.title} subtitle={floating.subtitle} onClose={() => openPanel(null)}>
       {panelError && <p className="form-error" role="alert">{panelError}</p>}
       {floating.body}

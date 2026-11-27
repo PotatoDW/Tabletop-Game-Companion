@@ -1,4 +1,4 @@
-/* 棋盘外圈使用 11×11 网格，中央保留给回合操作。 */
+/* 棋盘外圈使用 11×11 网格，中央用于牌堆和悬浮牌面。 */
 .monopoly-board-shell {
   container-type: inline-size;
   min-width: 0;
@@ -118,11 +118,6 @@
   box-shadow: inset 0 0 0 1px #e1ae40;
 }
 .monopoly-board .board-tile:hover { background: #fff7d5; }
-.monopoly-board .board-tile:focus-visible {
-  z-index: 1;
-  outline: 2px solid #f0c95f;
-  outline-offset: 1px;
-}
 .board-tile-band {
   position: absolute;
   top: 0;
@@ -205,11 +200,18 @@
   justify-content: center;
   align-items: center;
   gap: 1px;
+  z-index: 2;
+  pointer-events: none;
 }
 .board-token {
   display: grid;
-  width: clamp(11px, 1.8cqw, 15px);
-  height: clamp(11px, 1.8cqw, 15px);
+  width: clamp(15px, 2.3cqw, 20px);
+  height: clamp(15px, 2.3cqw, 20px);
+  padding: 0;
+  touch-action: none;
+  user-select: none;
+  pointer-events: auto;
+  cursor: grab;
   border: 1px solid #3c4a3d;
   border-radius: 50%;
   place-items: center;
@@ -218,7 +220,6 @@
   color: #182a24;
   line-height: 1;
 }
-.board-tokens[data-crowded='true'] .board-token + .board-token { margin-inline-start: -3px; }
 .board-token[data-current='true'] { outline: 1px solid #1a3026; }
 .board-pan-hint { display: none; }
 @container (max-width: 589px) {
@@ -231,4 +232,163 @@
     text-align: center;
   }
   .monopoly-board .board-tile { font-size: .63rem; }
+}
+
+/* 棋格查看按钮与可拖动的棋子各自独立，保留键盘和触屏操作。 */
+.board-selection-status {
+  min-height: 1.4em;
+  margin: 0 0 6px;
+  color: #335244;
+  font-size: .78rem;
+  text-align: center;
+}
+.board-tile-inspect {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  border: 0;
+  border-radius: inherit;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.board-tile-inspect:focus-visible { outline: 2px solid #1f624a; outline-offset: -2px; }
+.monopoly-board .board-tile[data-drop-target='true'] {
+  background: #ffe6a3;
+  outline: 2px solid #c06e35;
+  outline-offset: -3px;
+}
+.board-token:active { cursor: grabbing; }
+.board-token:disabled { opacity: 1; cursor: default; }
+.board-token[aria-pressed='true'] {
+  outline: 2px solid #853d21;
+  outline-offset: 1px;
+}
+.board-token:focus-visible { outline: 2px solid #853d21; outline-offset: 0; }
+.board-tokens[data-crowded='true'] {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  gap: 1px;
+}
+.board-tokens[data-crowded='true'] .board-token { width: 14px; height: 14px; }
+.board-movement-arrow {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 16;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 7px #42211e99);
+}
+
+/* 深色棋盘中央的两叠牌以不同颜色和符号区分。 */
+.board-decks {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+}
+.board-deck-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(18px, 5cqw, 50px);
+  width: min(100%, 320px);
+}
+.board-deck {
+  --deck-ink: #f8d190;
+  --deck-back: #8b3b36;
+  --deck-shadow: #5c2c2b;
+  display: grid;
+  justify-items: center;
+  min-width: 0;
+  color: #fff6d8;
+}
+.board-deck[data-deck='community-chest'] {
+  --deck-ink: #b8e9e1;
+  --deck-back: #2a6868;
+  --deck-shadow: #1b474c;
+}
+.board-deck-stack {
+  position: relative;
+  width: min(100%, 112px);
+  aspect-ratio: .72;
+  margin-bottom: 15px;
+}
+.board-deck-stack::before, .board-deck-stack::after, .board-deck-back {
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--deck-ink);
+  border-radius: 13px;
+  content: '';
+}
+.board-deck-stack::before { transform: translate(5px, 7px) rotate(5deg); background: var(--deck-shadow); }
+.board-deck-stack::after { transform: translate(3px, 3px) rotate(2deg); background: var(--deck-shadow); }
+.board-deck-back {
+  display: grid;
+  z-index: 1;
+  place-items: center;
+  background: repeating-linear-gradient(135deg, #ffffff0a 0 1px, transparent 1px 6px), var(--deck-back);
+  color: var(--deck-ink);
+  box-shadow: 0 8px 20px #0c271f60;
+}
+.board-deck-back::before { position: absolute; inset: 8%; border: 1px solid currentColor; border-radius: 8px; opacity: .75; content: ''; }
+.board-deck-symbol { font-family: Georgia, serif; font-size: clamp(1.8rem, 6cqw, 3.75rem); line-height: 1; font-weight: 750; }
+.board-deck > strong { font-size: clamp(.83rem, 2.3cqw, 1.12rem); }
+.board-deck > small { margin-top: 4px; color: #d8e6d6; font-size: .73rem; }
+.board-card-reveal {
+  --card-accent: #9d423c;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 2;
+  display: grid;
+  gap: 9px;
+  width: min(100%, 340px);
+  max-height: min(310px, 48cqw);
+  overflow: auto;
+  padding: clamp(12px, 3cqw, 24px);
+  border: 1px solid #f2d5a1;
+  border-top: 5px solid var(--card-accent);
+  border-radius: 15px;
+  background: #fffaf0;
+  color: #28372e;
+  box-shadow: 0 14px 45px #0e231be0, 0 0 0 100vmax #0e241c50;
+  transform: translate(-50%, -50%);
+  animation: board-reveal .24s ease-out both;
+  text-align: left;
+}
+.board-card-reveal[data-deck='community-chest'] { --card-accent: #286a68; }
+.board-card-origin {
+  color: var(--card-accent);
+  font-weight: 800;
+  font-size: .78rem;
+  letter-spacing: .08em;
+  overflow-wrap: anywhere;
+}
+.board-card-origin span {
+  display: inline-grid;
+  width: 23px;
+  height: 23px;
+  place-items: center;
+  background: var(--card-accent);
+  border-radius: 50%;
+  color: #fffaf0;
+  letter-spacing: normal;
+}
+.board-card-reveal h2 { font-size: clamp(1.08rem, 3.5cqw, 1.52rem); overflow-wrap: anywhere; }
+.board-card-description { color: #405548; font-size: .89rem; line-height: 1.5; overflow-wrap: anywhere; }
+.board-card-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.board-card-actions .button { min-height: 34px; font-size: .81rem; padding: 5px 9px; }
+@keyframes board-reveal {
+  from { opacity: .35; transform: translate(-50%, -43%) scale(.94); }
+  to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+@container (max-width: 500px) {
+  .board-deck-pair { width: min(100%, 240px); }
+  .board-deck-stack { width: min(100%, 83px); }
+  .board-card-reveal { max-height: 250px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .board-card-reveal { animation: none; }
 }

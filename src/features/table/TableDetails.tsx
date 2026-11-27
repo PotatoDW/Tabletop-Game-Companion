@@ -31,6 +31,7 @@ export function PlayerDetails({ session, board, id, onTransfer, onTile }: {
   return <div className="float-body">
     <PlayerSummary session={session} board={board} id={id} role="玩家状态" />
     <div className="form-actions"><button type="button" className="button button-primary" onClick={onTransfer}>发起转账</button></div>
+    {!!session.table.heldCards[id]?.length && <p className="float-quote">持有 {session.table.heldCards[id].length} 张出狱卡</p>}
     <h3>名下地产</h3>
     {properties.length ? <ul className="float-properties">{properties.map(({ tile, index }) => {
       const property = session.table.properties[tile.id]
@@ -55,7 +56,7 @@ export function TileDetails({ session, rules, tile, onMove, onBuild }: {
     </dl>}
     {event && <p className="float-quote">
       {event.effect.kind === 'bank-payment' ? `${event.effect.direction === 'from-bank' ? '从银行领取' : '支付给银行'} ${money(event.effect.amount)}`
-      : event.effect.kind === 'draw-card' ? '按实体卡牌处理，金额可在银行浮板记账。'
+      : event.effect.kind === 'draw-card' ? '将棋子移动到此格时，助手会从对应数字牌堆抽牌。'
       : event.effect.kind === 'send-to-jail' ? '棋子移动到监狱格。'
       : '此格没有资金变化。'}
     </p>}
@@ -67,21 +68,25 @@ export function TileDetails({ session, rules, tile, onMove, onBuild }: {
       </div>
     </>}
     <h3>校正实体棋子位置</h3>
-    <p className="muted">将当前玩家直接放到此格。位置校正仅记录位置，走棋结算请使用棋盘中央的骰点输入。</p>
+    <p className="muted">将当前玩家直接放到此格。位置校正仅记录位置，正常走棋请直接拖动棋子。</p>
     <button type="button" className="button button-secondary" onClick={onMove}>把当前玩家放到这里</button>
   </div>
 }
 
 export function LandingDetails({ session, rules, board, onSettle, onBank }: {
   session: TableSession; rules: RulePack; board: readonly BoardTile[];
-  onSettle: (choice: 'buy' | 'pay' | 'dismiss', options?: { roll?: number; auctionPrice?: number; auctionBuyerId?: string }) => void
+  onSettle: (choice: 'buy' | 'pay' | 'dismiss', options?: { roll?: number; amountOverride?: number; auctionPrice?: number; auctionBuyerId?: string }) => void
   onBank: () => void
 }) {
   const [roll, setRoll] = useState('')
+  const [enteredAmount, setEnteredAmount] = useState('')
+  const [inputMethod, setInputMethod] = useState<'dice' | 'amount'>('dice')
   const [auction, setAuction] = useState(false)
   const [buyerId, setBuyerId] = useState('')
   const [bid, setBid] = useState('')
-  const points = /^\d+$/.test(roll.trim()) ? Number(roll) : undefined
+  const points = inputMethod === 'dice' && /^\d+$/.test(roll.trim()) ? Number(roll) : undefined
+  const typedAmount = /^\d+$/.test(enteredAmount.trim()) && Number.isSafeInteger(Number(enteredAmount)) && Number(enteredAmount) > 0
+    ? Number(enteredAmount) : undefined
   let quote = null
   let quoteError = ''
   try { quote = quoteLanding(session, rules, board, points) }
@@ -89,9 +94,10 @@ export function LandingDetails({ session, rules, board, onSettle, onBank }: {
   const pending = session.table.pending
   if (!pending) return <p className="muted">当前没有待处理事件。</p>
   const player = session.players.find(person => person.id === pending.playerId)!
-  const amount = quote?.amount
-  const showRoll = pending.kind === 'rent' && board[pending.tileIndex]?.kind === 'utility' && rules.rent.utility.roll === 'reroll'
-  const payable = !quoteError && amount !== undefined && player.balance >= amount
+  const useAmount = inputMethod === 'amount' && quote?.allowAmountOverride === true
+  const amount = useAmount ? typedAmount : quote?.amount
+  const showRoll = pending.kind === 'rent' && quote?.allowAmountOverride === true
+  const payable = !quoteError && amount !== undefined && (quote?.canPay ?? player.balance >= amount)
 
   return <div className="float-body">
     <div className="float-player-pair">
@@ -101,7 +107,14 @@ export function LandingDetails({ session, rules, board, onSettle, onBank }: {
     <div className="float-quote"><strong>{quote?.explanation ?? '请核对骰点。'}</strong>
       {amount !== undefined && <p>本次金额 {money(amount)}</p>}
     </div>
-    {showRoll && <label className="field"><span>重掷两骰合计</span><input inputMode="numeric" value={roll} onChange={event => setRoll(event.target.value)} placeholder="输入重掷点数" /></label>}
+    {showRoll && <>
+      <div className="segmented rent-input-method" role="group" aria-label="录入租金方式">
+        <button type="button" aria-pressed={inputMethod === 'dice'} onClick={() => setInputMethod('dice')}>按实体骰点</button>
+        <button type="button" aria-pressed={inputMethod === 'amount'} onClick={() => setInputMethod('amount')}>录入金额</button>
+      </div>
+      {useAmount ? <label className="field"><span>本次租金金额</span><input inputMode="numeric" value={enteredAmount} onChange={event => setEnteredAmount(event.target.value)} placeholder="填写桌上已算好的金额" /></label>
+        : <label className="field"><span>重掷两骰合计</span><input inputMode="numeric" value={roll} onChange={event => setRoll(event.target.value)} placeholder="输入重掷点数" /></label>}
+    </>}
     {quoteError && <p className="form-error" role="alert">{quoteError}</p>}
     {pending.kind === 'purchase' && <>
       <button type="button" className="button button-primary" disabled={!payable} onClick={() => onSettle('buy')}>按标价购买</button>
@@ -118,9 +131,9 @@ export function LandingDetails({ session, rules, board, onSettle, onBank }: {
         </div>
       </>}
     </>}
-    {(pending.kind === 'rent' || pending.kind === 'tax') && <>
+    {(pending.kind === 'rent' || pending.kind === 'tax' || pending.kind === 'card-payment') && <>
       {amount !== undefined && !payable && <p className="form-error">余额不足，请先在实体桌上处理筹款。</p>}
-      <button type="button" className="button button-primary" disabled={!payable} onClick={() => onSettle('pay', { roll: points })}>确认支付{amount !== undefined ? ` ${money(amount)}` : ''}</button>
+      <button type="button" className="button button-primary" disabled={!payable} onClick={() => onSettle('pay', { roll: points, amountOverride: useAmount ? typedAmount : undefined })}>确认支付{amount !== undefined ? ` ${money(amount)}` : ''}</button>
       {pending.kind === 'rent' && <button type="button" className="button button-secondary" onClick={() => onSettle('dismiss')}>记录为未索取租金</button>}
       <button type="button" className="button button-secondary" onClick={onBank}>打开银行操作</button>
     </>}

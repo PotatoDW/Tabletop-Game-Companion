@@ -1,3 +1,4 @@
+import { c1009Decks } from './c1009-cards.ts'
 import { c1009Board } from './c1009-board.ts'
 import type { RulePack } from '../../game/rules/rule-pack.ts'
 
@@ -35,4 +36,4 @@ export const c1009US2017 = {
 } as const satisfies RulePack
 
 // 游戏页从同一个版本容器读取规则参数与棋盘布局。
-export const c1009Profile = { rules: c1009US2017, board: c1009Board } as const
+export const c1009Profile = { rules: c1009US2017, board: c1009Board, decks: c1009Decks } as const
