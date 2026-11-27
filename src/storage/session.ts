@@ -224,10 +224,10 @@ function upgradeV2(session: SavedTable): TableSession {
   }
 }
 
-export function loadSession(): TableSession | null {
+export function loadSession(storageKey = SESSION_STORAGE_KEY): TableSession | null {
   let raw: string | null
   try {
-    raw = globalThis.localStorage.getItem(SESSION_STORAGE_KEY)
+    raw = globalThis.localStorage.getItem(storageKey)
   } catch {
     throw new Error('无法读取本地存档。请允许浏览器使用本地存储后再试。')
   }
@@ -249,8 +249,8 @@ export function loadSession(): TableSession | null {
   throw new Error('本地存档格式无效或版本不兼容，原始数据已保留。')
 }
 
-export function saveSession(next: TableSession, expected: TableSession | null): void {
-  const current = loadSession()
+export function saveSession(next: TableSession, expected: TableSession | null, storageKey = SESSION_STORAGE_KEY): void {
+  const current = loadSession(storageKey)
   // 写入前对照刚读取的存档，避免旧页面覆盖已经保存的进度。
   if (JSON.stringify(current) !== JSON.stringify(expected)) {
     throw new Error('本地存档已在其他页面更新，请刷新后继续。')
@@ -261,7 +261,7 @@ export function saveSession(next: TableSession, expected: TableSession | null): 
     throw new Error('本次操作生成的存档无效，原有存档已保留。')
   }
   try {
-    globalThis.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify({ version: SAVE_VERSION, session: next }))
+    globalThis.localStorage.setItem(storageKey, JSON.stringify({ version: SAVE_VERSION, session: next }))
   } catch {
     throw new Error('无法保存本次操作。请检查浏览器的本地存储空间后重试。')
   }

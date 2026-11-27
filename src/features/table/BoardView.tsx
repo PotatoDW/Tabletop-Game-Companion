@@ -39,6 +39,7 @@ type Props = {
   onTile: (index: number) => void
   onMove: (playerId: string, tileIndex: number) => void
   movementBlocked?: boolean
+  blockedMessage?: string
   walk?: Walk
   children?: ReactNode
 }
@@ -170,7 +171,7 @@ function WalkingPiece({ walk, playerIndex }: { walk: Walk; playerIndex: number }
   </div>
 }
 
-export function BoardView({ board, players, positions, properties, activePlayerId, onTile, onMove, movementBlocked = false, walk, children }: Props) {
+export function BoardView({ board, players, positions, properties, activePlayerId, onTile, onMove, movementBlocked = false, blockedMessage, walk, children }: Props) {
   const playerIndices = new Map(players.map((player, index) => [player.id, index]))
   const scrollArea = useRef<HTMLDivElement>(null)
   const drag = useRef<Drag | null>(null)
@@ -304,7 +305,7 @@ export function BoardView({ board, players, positions, properties, activePlayerI
         ? `正在演示${players[walkingPlayerIndex].name}移动到${board[walkDestination]?.name ?? '目标格'}。`
         : selectedPlayer
         ? `已选择${selectedPlayer.name}，点击目标棋格移动。`
-        : '拖动棋子到目标格，也可点选棋子后点击目标格。'}</p>
+        : blockedMessage ?? '拖动棋子到目标格，也可点选棋子后点击目标格。'}</p>
       <div ref={scrollArea} className="monopoly-board-scroll">
         <div className="monopoly-board">
           <div className="board-center">

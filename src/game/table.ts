@@ -382,6 +382,12 @@ export function movePlayer(
   return resolveMove(session, rules, board, playerId, (start + steps) % board.length, steps, decks)
 }
 
+export function classifyDrop(start: number, target: number, length: number, rules: RulePack) {
+  const distance = forwardDistance(start, target, length)
+  const { diceCount, diceSides } = rules.turn
+  return { distance, normal: distance >= diceCount && distance <= diceCount * diceSides }
+}
+
 export function movePlayerTo(
   session: TableSession,
   rules: RulePack,
@@ -394,9 +400,8 @@ export function movePlayerTo(
   getTile(board, start)
   getTile(board, targetIndex)
   if (targetIndex === start) return session
-  const distance = forwardDistance(start, targetIndex, board.length)
   // 可能来自双骰的前进距离按正常走棋结算。其他拖放只处理目的格。
-  const normal = distance >= rules.turn.diceCount && distance <= rules.turn.diceCount * rules.turn.diceSides
+  const { distance, normal } = classifyDrop(start, targetIndex, board.length, rules)
   return resolveMove(session, rules, board, playerId, targetIndex, normal ? distance : undefined, decks)
 }
 

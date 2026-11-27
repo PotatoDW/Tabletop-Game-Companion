@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { CardDefinition } from '../../data/boards/c1009-cards.ts'
-import type { Decks, DrawnCard, TableSession } from '../../game/table.ts'
+import type { Decks, DrawnCard, TableOperation, TableSession } from '../../game/table.ts'
 import { accountName } from '../history/Ledger.tsx'
 import type { Settlement } from './SettlementArrow.tsx'
 
@@ -18,6 +18,7 @@ type Run = {
   operationId: string
   steps: Step[]
   index: number
+  replaying: boolean
   initialPositions: TableSession['table']['positions']
   postedId?: string
 }
@@ -61,6 +62,11 @@ export function recentAction(session: TableSession, decks: Decks, playingOperati
   return { title: operation.label, details }
 }
 
+export function canReplay(session: TableSession) {
+  const latest = session.operations[0]
+  return !!(latest?.presentation?.length || latest?.entryIds.length)
+}
+
 export function useTurnPlayback(decks: Decks) {
   const [run, setRun] = useState<Run | null>(null)
   const current = run?.steps[run.index]
@@ -86,9 +92,7 @@ export function useTurnPlayback(decks: Decks) {
     }
   }, [current, operationId, index])
 
-  function begin(before: TableSession, next: TableSession, automatic = false) {
-    const operation = next.operations[0]
-    if (!operation || next.operations.length <= before.operations.length) return
+  function playOperation(operation: TableOperation, next: TableSession, automatic: boolean, replaying: boolean) {
     const source = operation.presentation?.length ? operation.presentation
       : [...operation.entryIds].reverse().map(entryId => ({ kind: 'payment' as const, entryId }))
     const steps: Step[] = []
@@ -98,7 +102,7 @@ export function useTurnPlayback(decks: Decks) {
         steps.push({ ...step, duration })
       } else if (step.kind === 'payment') {
         const entry = next.entries.find(candidate => candidate.id === step.entryId)
-        if (entry) steps.push({
+        if (entry && !entry.undoneAt) steps.push({
           kind: 'payment', duration: PAYMENT_DURATION_MS,
           settlement: { entry, fromName: accountName(next, entry.from), toName: accountName(next, entry.to), automatic },
         })
@@ -109,7 +113,21 @@ export function useTurnPlayback(decks: Decks) {
     }
     if (steps.some(step => step.kind === 'card')) steps.push({ kind: 'card-close', duration: CARD_CLOSE_MS })
     if (!steps.length) return
-    setRun({ operationId: operation.id, steps, index: 0, initialPositions: before.table.positions })
+    setRun({ operationId: operation.id, steps, index: 0, replaying, initialPositions: operation.before.table.positions })
+  }
+
+  function begin(before: TableSession, next: TableSession, automatic = false) {
+    const operation = next.operations[0]
+    if (!operation || next.operations.length <= before.operations.length) return
+    playOperation(operation, next, automatic, false)
+  }
+
+  function replay(session: TableSession) {
+    if (run || !canReplay(session)) return
+    const operation = session.operations[0]
+    const automatic = operation.presentation?.some(step => step.kind === 'move' || step.kind === 'card') ?? false
+    // 重播仅使用已保存的步骤，不调用任何对局或存档操作。
+    playOperation(operation, session, automatic, true)
   }
 
   const previousSteps = run?.steps.slice(0, run.index) ?? []
@@ -124,6 +142,8 @@ export function useTurnPlayback(decks: Decks) {
 
   return {
     begin,
+    replay,
+    replaying: run?.replaying ?? false,
     clear: () => setRun(null),
     running: !!run,
     operationId,
@@ -134,6 +154,7 @@ export function useTurnPlayback(decks: Decks) {
     shownCard,
     closingCard: current?.kind === 'card-close',
     payment: current?.kind === 'payment' ? current.settlement : undefined,
+    phase: current?.kind,
     posted: current?.kind === 'payment' && current.settlement.entry.id === run?.postedId ? current.settlement.entry : undefined,
     displayedBalance(playerId: string, actual: number) {
       // 用已保存的最终余额逆推尚未播放的款项。箭头到达时两端同时更新。
