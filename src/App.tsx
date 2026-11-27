@@ -1,6 +1,10 @@
 import { useEffect, useState, type ComponentProps } from 'react'
-import { c1009US2017 } from './data/boards/c1009-us-2017.ts'
-import { applyPayment, newSession, undoPayment, type Payment, type Session } from './game/ledger.ts'
+import { c1009Profile } from './data/boards/c1009-us-2017.ts'
+import { BANK, newSession, type Payment } from './game/ledger.ts'
+import {
+  addTable, changeBuildings, movePlayer, moveToken, payAtTable, settleLanding, undoLabel, undoTable,
+  type TableSession,
+} from './game/table.ts'
 import { loadSession, saveSession, SESSION_STORAGE_KEY } from './storage/session.ts'
 import { Icon } from './components/Icon.tsx'
 import { ConfirmDialog, type Confirmation } from './components/ConfirmDialog.tsx'
@@ -8,26 +12,25 @@ import { SetupForm } from './features/setup/SetupForm.tsx'
 import { PaymentForm } from './features/bank/PaymentForm.tsx'
 import { accountName, Ledger } from './features/history/Ledger.tsx'
 import { RulesView } from './features/rules/RulesView.tsx'
+import { BoardView } from './features/table/BoardView.tsx'
+import { BankCard, PlayerCards, TransferArrow, useTransferArrow } from './features/table/AccountCards.tsx'
+import { FloatingPanel } from './features/table/FloatingPanel.tsx'
+import { LandingDetails, PlayerDetails, TileDetails } from './features/table/TableDetails.tsx'
 
-type Screen = 'home' | 'bank' | 'history' | 'rules'
+const { rules, board } = c1009Profile
+const currency = new Intl.NumberFormat('zh-CN')
 type Prefill = ComponentProps<typeof PaymentForm>['initial']
+type Panel =
+  | { kind: 'bank' | 'history' | 'rules' | 'landing' | 'setup' }
+  | { kind: 'account'; id: string }
+  | { kind: 'tile'; index: number }
+  | { kind: 'payment'; prefill?: Prefill }
 
-const routes = [
-  { id: 'home', title: '总览', icon: 'home' },
-  { id: 'bank', title: '银行', icon: 'bank' },
-  { id: 'history', title: '流水', icon: 'history' },
-  { id: 'rules', title: '规则', icon: 'rules' },
-] as const
-
-const rules = c1009US2017
-const money = new Intl.NumberFormat('zh-CN')
-const playerColors = ['sage', 'peach', 'lavender', 'blue', 'yellow', 'pink'] as const
-
-function getInitialSession(): { session: Session | null; error: string } {
+function readInitial(): { session: TableSession | null; error: string } {
   try {
     const session = loadSession()
     if (session && (session.rulePack.id !== rules.id || session.rulePack.revision !== rules.revision)) {
-      throw new Error('这份存档使用了不同版本的规则包，请在对应版本中打开。')
+      throw new Error('这份存档使用了不同规则版本，请在对应版本中打开。')
     }
     return { session, error: '' }
   } catch (error) {
@@ -35,211 +38,267 @@ function getInitialSession(): { session: Session | null; error: string } {
   }
 }
 
-function Hero({ session }: { session: Session | null }) {
-  return <section className="hero" aria-label="大富翁助手">
-    <div className="hero-copy">
-      <span className="hero-chip"><span />实体桌游 · C1009</span>
-      <h1>{session ? '桌面银行' : '大富翁助手'}</h1>
-      <p>{session ? '在桌上走棋，在这里记账。' : '给实体大富翁用的桌面银行。\n收付款、查余额、纠正上一笔，都在同一个地方。'}</p>
-      {session && <p className="hero-meta">{session.players.length} 位玩家 <span>·</span> 本机对局</p>}
-    </div>
-    <div className="hero-art" aria-hidden="true">
-      <div className="art-orbit" />
-      <div className="art-board">
-        <span /><span /><span /><span /><span /><span /><span /><span />
-        <div className="art-board-center"><Icon name="bank" size={54} /></div>
-      </div>
-      <div className="art-die"><Icon name="dice" size={52} /></div>
-      <div className="art-coin">¤</div>
-      <span className="art-star">✦</span>
-    </div>
-  </section>
-}
-
 export function App() {
-  const [initial] = useState(getInitialSession)
+  const [initial] = useState(readInitial)
   const [session, setSession] = useState(initial.session)
-  const [screen, setScreen] = useState<Screen>('home')
-  const [setupOpen, setSetupOpen] = useState(false)
-  const [prefill, setPrefill] = useState<Prefill>()
-  const [formKey, setFormKey] = useState(0)
-  const [confirmation, setConfirmation] = useState<Confirmation | null>(null)
+  const [panel, setPanel] = useState<Panel | null>(initial.session?.table.pending ? { kind: 'landing' } : null)
+  const [panelError, setPanelError] = useState('')
+  const [turnError, setTurnError] = useState('')
   const [notice, setNotice] = useState('')
   const [stale, setStale] = useState(false)
+  const [selectedMover, setSelectedMover] = useState('')
+  const [steps, setSteps] = useState('')
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null)
 
   useEffect(() => {
-    function onStorageChange(event: StorageEvent) {
+    function handleStorage(event: StorageEvent) {
       if (event.key !== null && event.key !== SESSION_STORAGE_KEY) return
       try {
         const stored = loadSession()
         if (stored?.id !== session?.id || stored?.revision !== session?.revision) setStale(true)
       } catch { setStale(true) }
     }
-    window.addEventListener('storage', onStorageChange)
-    return () => window.removeEventListener('storage', onStorageChange)
+    window.addEventListener('storage', handleStorage)
+    return () => window.removeEventListener('storage', handleStorage)
   }, [session])
 
-  function navigate(next: Screen) {
-    setSetupOpen(false)
-    setScreen(next)
-    setNotice('')
-    if (next === 'bank') {
-      setPrefill(undefined)
-      setFormKey(key => key + 1)
-    }
+  function openPanel(next: Panel | null) {
+    setPanelError('')
+    setPanel(next)
   }
 
-  function openPayment(initialValues: Prefill) {
-    navigate('bank')
-    setPrefill(initialValues)
-  }
-
-  function commit(next: Session) {
-    if (stale) throw new Error('对局已在其他标签页更新，请刷新后继续。')
-    // 保存成功后再显示新余额，失败时保留当前界面和已保存的数据。
+  function commit(next: TableSession) {
+    if (stale) throw new Error('本局已在其他标签页更新，请刷新后继续。')
+    // 先保存完整对局，再更新棋盘和余额。
     saveSession(next, session)
     setSession(next)
   }
 
-  function startGame(names: string[], balance: number) {
-    const next = newSession(rules, names, balance)
+  function start(names: string[], balance: number) {
+    const next = addTable(newSession(rules, names, balance))
     function finish() {
       commit(next)
-      navigate('home')
+      setSelectedMover('')
+      setSteps('')
+      setTurnError('')
       setNotice('新对局已开始。')
+      openPanel(null)
     }
     if (!session) return finish()
-    setConfirmation({
-      title: '开始新对局？',
-      description: '新对局会替换本机当前的对局和交易流水。请先确认本局已经结束。',
-      action: '替换并开始',
-      run: finish,
-    })
+    setConfirmation({ title: '开始新对局？', description: '新对局会替换本机的棋盘、玩家和交易流水。', action: '替换并开始', run: finish })
+  }
+
+  function transfer(from: string, to?: string) {
+    let prefill: Prefill
+    if (from === BANK) prefill = { mode: 'income', playerId: to }
+    else if (to === BANK) prefill = { mode: 'expense', playerId: from }
+    else prefill = { mode: 'transfer', playerId: from, recipientId: to }
+    openPanel({ kind: 'payment', prefill })
+  }
+
+  const arrow = useTransferArrow(transfer)
+  const mover = session?.players.find(player => player.id === selectedMover)
+    ?? session?.players.find(player => player.id === session.table.activePlayerId)
+  const currentTile = mover && session ? board[session.table.positions[mover.id]] : undefined
+  const pending = session?.table.pending
+
+  function recordMove() {
+    if (!session || !mover) return
+    try {
+      if (!/^\d+$/.test(steps.trim())) throw new Error('请填写实体双骰的点数合计。')
+      const next = movePlayer(session, rules, board, mover.id, Number(steps))
+      commit(next)
+      setSteps('')
+      setTurnError('')
+      const location = board[next.table.positions[mover.id]].name
+      const payments = next.entries.slice(0, next.entries.length - session.entries.length)
+      setNotice(`${mover.name} 到达${location}${payments.length ? `，已记账 ${payments.length} 笔` : ''}。`)
+      if (next.table.pending) openPanel({ kind: 'landing' })
+    } catch (error) { setTurnError(error instanceof Error ? error.message : '无法记录移动。') }
   }
 
   function pay(payment: Payment) {
     if (!session) return
-    commit(applyPayment(session, payment))
-    setScreen('history')
-    setNotice(`付款已记录 · ¤ ${money.format(payment.amount)}`)
+    const next = payAtTable(session, payment)
+    commit(next)
+    setNotice(`${accountName(session, payment.from)} → ${accountName(session, payment.to)} · ¤ ${currency.format(payment.amount)} 已入账。`)
+    openPanel(next.table.pending ? { kind: 'landing' } : null)
   }
 
-  const lastPayment = session?.entries.find(entry => !entry.undoneAt)
+  function panelAction(run: () => TableSession, message: string, nextPanel?: Panel | null) {
+    try {
+      const next = run()
+      if (next !== session) commit(next)
+      setPanelError('')
+      setNotice(message)
+      if (nextPanel !== undefined) openPanel(nextPanel)
+    } catch (error) { setPanelError(error instanceof Error ? error.message : '操作未完成。') }
+  }
 
-  function confirmUndo() {
-    if (!session || !lastPayment) return
-    const game = session
+  const latestAction = session ? undoLabel(session) : undefined
+  function askUndo() {
+    if (!session || !latestAction) return
+    const current = session
     setConfirmation({
-      title: '撤销最近一笔？',
-      description: `${accountName(game, lastPayment.from)} → ${accountName(game, lastPayment.to)} · ¤ ${money.format(lastPayment.amount)}。撤销后会恢复这笔付款前的余额，流水保留已撤销标记。`,
+      title: '撤销最近一步？',
+      description: `将撤销「${latestAction}」，恢复这一步之前的棋盘和资金。`,
       action: '确认撤销',
       run: () => {
-        commit(undoPayment(game))
-        setNotice('已撤销最近一笔，余额已恢复。')
+        const next = undoTable(current)
+        commit(next)
+        setSelectedMover('')
+        setTurnError('')
+        setNotice('已撤销最近一步。')
+        openPanel(next.table.pending ? { kind: 'landing' } : null)
       },
     })
   }
 
-  const section = routes.find(route => route.id === screen)!
-  const displaySetup = !session || setupOpen
+  let floating: { title: string; subtitle: string; body: React.ReactNode } | undefined
+  if (panel?.kind === 'rules') {
+    floating = { title: 'C1009 规则', subtitle: '版本规则包', body: <div className="rules-in-float"><RulesView rules={rules} /></div> }
+  }
+  if (session && panel) {
+    if (panel.kind === 'setup') {
+      floating = { title: '设置新对局', subtitle: '重新开局', body: <SetupForm rules={rules} onStart={start} /> }
+    }
+    if (panel.kind === 'account') {
+      const id = panel.id
+      floating = {
+        title: accountName(session, id), subtitle: '玩家详情',
+        body: <PlayerDetails session={session} board={board} id={id} onTransfer={() => transfer(id)} onTile={index => openPanel({ kind: 'tile', index })} />,
+      }
+    }
+    if (panel.kind === 'bank') {
+      floating = { title: '银行操作', subtitle: '选择要记的款项', body: <div className="float-body">
+        <div className="float-actions">
+          <button type="button" className="button button-primary" onClick={() => transfer(BANK, pending?.playerId ?? mover?.id)}>向玩家发放 <Icon name="arrow" size={17} /></button>
+          <button type="button" className="button button-secondary" onClick={() => openPanel({ kind: 'payment', prefill: { mode: 'expense', playerId: pending?.playerId ?? mover?.id } })}>向玩家收款 <Icon name="arrow" size={17} /></button>
+          {rules.boardEvents.map(event => {
+            const effect = event.effect
+            if (effect.kind !== 'bank-payment') return null
+            return <button type="button" className="button button-secondary" key={event.id} onClick={() => openPanel({ kind: 'payment', prefill: {
+              mode: effect.direction === 'from-bank' ? 'income' : 'expense',
+              playerId: mover?.id, amount: effect.amount, note: `补记${event.name}`,
+            } })}>补记{event.name}<strong>¤ {effect.amount}</strong></button>
+          })}
+          <button type="button" className="button button-secondary" onClick={() => openPanel({ kind: 'payment', prefill: {
+            mode: 'expense', playerId: pending?.playerId ?? mover?.id, amount: rules.jail.releaseFee, note: '出狱费用',
+          } })}>出狱费用<strong>¤ {rules.jail.releaseFee}</strong></button>
+        </div>
+        <p className="muted">起点奖励和税费通常会在记录骰点时入账。补记选项用于处理实体卡牌或更正漏记。</p>
+        {pending && <button className="text-button" type="button" onClick={() => openPanel({ kind: 'landing' })}>返回待结算事件</button>}
+      </div> }
+    }
+    if (panel.kind === 'payment') {
+      floating = { title: '核对付款', subtitle: '桌面银行', body: <PaymentForm session={session} initial={panel.prefill} onPay={pay} /> }
+    }
+    if (panel.kind === 'history') {
+      floating = { title: '交易流水', subtitle: '本局记录', body: <Ledger session={session} /> }
+    }
+    if (panel.kind === 'tile') {
+      const index = panel.index
+      const tile = board[index]
+      floating = { title: tile.name, subtitle: `棋盘第 ${index + 1} 格`, body: <TileDetails session={session} rules={rules} tile={tile}
+        onMove={() => mover && panelAction(() => moveToken(session, board, mover.id, index), `已把${mover.name}放到${tile.name}。`, null)}
+        onBuild={delta => panelAction(() => changeBuildings(session, rules, board, tile.id, delta), `${tile.name}的建筑和余额已更新。`)} /> }
+    }
+    if (panel.kind === 'landing' && pending) {
+      floating = { title: board[pending.tileIndex].name, subtitle: '到达棋格 · 待结算',
+        body: <LandingDetails session={session} rules={rules} board={board}
+          onSettle={(choice, options) => panelAction(() => settleLanding(session, rules, board, choice, options), '本次落地事件已处理。', null)}
+          onBank={() => openPanel({ kind: 'bank' })} /> }
+    }
+  }
 
-  return (
-    <div className="app-shell">
-      <a className="skip-link" href="#main">跳到主要内容</a>
-      <aside className="sidebar">
-        <div className="brand"><span className="brand-mark"><Icon name="dice" size={26} /></span><div><strong>大富翁助手</strong><small>桌游工具箱</small></div></div>
-        <p className="sidebar-label">工作台</p>
-        <nav aria-label="应用导航" className="nav">
-          {routes.map(route => <button type="button" key={route.id} className="nav-item" aria-current={!setupOpen && screen === route.id ? 'page' : undefined} onClick={() => navigate(route.id)}>
-            <Icon name={route.icon} /><span>{route.title}</span>
-          </button>)}
-        </nav>
-        <div className="sidebar-bottom"><span>美式经典版</span><strong>C1009</strong><small>首版试玩 · v0.1</small></div>
-      </aside>
-      <main className="workspace" id="main">
-        <header className="topbar">
-          <div className="topbar-title"><span>工作台</span><span aria-hidden="true">/</span><strong>{setupOpen ? '新开一局' : section.title}</strong></div>
-          <div className="topbar-actions">
-            <span className="status-pill" data-active={!!session && !stale}><span />{initial.error || stale ? '请检查存档' : session ? '已保存在本机' : '本机模式'}</span>
-            {session && !setupOpen && <button type="button" className="button button-secondary new-game" onClick={() => { setSetupOpen(true); setNotice('') }}><Icon name="plus" size={17} />新开一局</button>}
-          </div>
-        </header>
-        {notice && <p role="status" className="notice">{notice}</p>}
-        {stale && <div className="save-warning" role="alert">此对局已在其他标签页更新。<button type="button" className="text-button" onClick={() => window.location.reload()}>刷新并读取最新存档</button></div>}
-        {initial.error && <div className="save-warning" role="alert">{initial.error}</div>}
+  const positionNames = Object.fromEntries(Object.entries(session?.table.positions ?? {}).map(([id, index]) => [id, board[index]?.name ?? '起点']))
+  const propertyCounts: Record<string, number> = {}
+  for (const property of Object.values(session?.table.properties ?? {})) {
+    propertyCounts[property.ownerId] = (propertyCounts[property.ownerId] ?? 0) + 1
+  }
 
-        {screen === 'rules' && !setupOpen ? <RulesView rules={rules} /> : displaySetup ? <>
-          <Hero session={null} />
-          <div className="content-grid">
-            <section className="panel setup-panel">
-              <p className="eyebrow">新对局</p>
-              <h2>设置这局游戏</h2>
-              {!initial.error && <SetupForm rules={rules} onStart={startGame} onCancel={setupOpen ? () => setSetupOpen(false) : undefined} />}
-              {initial.error && <p className="muted">请先恢复可用的本机存档。</p>}
-            </section>
-            <section className="panel guide-panel">
-              <p className="eyebrow">快速开始</p>
-              <h2>把银行交给助手</h2>
-              <ol className="steps">
-                <li><span>01</span><div><strong>添加玩家</strong><p>每人设置同样的开局资金。</p></div></li>
-                <li><span>02</span><div><strong>录入交易</strong><p>走棋照常进行，收付时打开银行。</p></div></li>
-                <li><span>03</span><div><strong>核对流水</strong><p>随时查记录，误操作可撤销最近一笔。</p></div></li>
-              </ol>
-              {!initial.error && !setupOpen && <button className="button button-secondary" type="button" onClick={() => {
-                try { startGame(['玩家甲', '玩家乙'], rules.setup.startingBalance) }
-                catch (error) { setNotice(error instanceof Error ? error.message : '无法开始试玩。') }
-              }}>用两位示例玩家试玩 <Icon name="arrow" size={17} /></button>}
-            </section>
-          </div>
-        </> : screen === 'home' && session ? <>
-          <Hero session={session} />
-          <section className="players-section">
-            <div className="section-heading"><div><p className="eyebrow">本局玩家</p><h2>玩家余额</h2></div>
-              <button type="button" className="button button-primary" onClick={() => openPayment(undefined)}><Icon name="transfer" size={17} />记一笔</button></div>
-            <div className="player-grid">
-              {session.players.map((player, index) => <article className="player-card" key={player.id}>
-                <div className="player-identity"><span className={`avatar ${playerColors[index % playerColors.length]}`}>{Array.from(player.name)[0]}</span><strong>{player.name}</strong></div>
-                <div className="balance"><span aria-label="游戏币">¤</span> {money.format(player.balance)}</div>
-                <button className="text-button" type="button" aria-label={`从 ${player.name} 转账`} onClick={() => openPayment({ mode: 'transfer', playerId: player.id })}>转账 <Icon name="arrow" size={15} /></button>
-              </article>)}
+  return <div className="table-app">
+    <a className="skip-link" href="#main">跳到主要内容</a>
+    <header className="table-topbar"><div className="table-header-inner">
+      <div className="table-brand"><span className="table-brand-mark"><Icon name="dice" size={23} /></span><div><strong>大富翁助手</strong><small>游玩工作台 · C1009</small></div></div>
+      <nav className="table-actions" aria-label="工作台操作">
+        <span className="status-pill" data-active={!!session && !stale}><span />{initial.error || stale ? '请检查存档' : session ? '已保存在本机' : '本机模式'}</span>
+        <button type="button" className="button button-secondary" onClick={() => openPanel({ kind: 'rules' })}><Icon name="rules" size={16} />规则</button>
+        {session && <>
+          <button type="button" className="button button-secondary" onClick={() => openPanel({ kind: 'history' })}><Icon name="history" size={16} />流水</button>
+          <button type="button" className="button button-secondary" onClick={() => openPanel({ kind: 'setup' })}><Icon name="plus" size={16} />新开一局</button>
+        </>}
+      </nav>
+    </div></header>
+    <main id="main" className="table-frame">
+      {notice && <p role="status" className="notice">{notice}</p>}
+      {initial.error && <p role="alert" className="save-warning">{initial.error}</p>}
+      {stale && <div className="save-warning" role="alert">此对局已在其他标签页更新。<button type="button" className="text-button" onClick={() => window.location.reload()}>刷新并读取最新存档</button></div>}
+      {session && mover ? <div className="table-layout">
+        <aside className="table-rail" aria-label="玩家状态">
+          <p className="table-rail-title">本局玩家 · {session.players.length} 人</p>
+          <PlayerCards players={session.players} namesOfPositions={positionNames} propertyCounts={propertyCounts} activeId={mover.id}
+            arrow={arrow} onAccount={id => openPanel({ kind: 'account', id })} onTransfer={transfer} />
+        </aside>
+        <section className="table-board-wrap" aria-label="游玩棋盘">
+          <BoardView board={board} players={session.players} positions={session.table.positions} properties={session.table.properties}
+            activePlayerId={mover.id} onTile={index => openPanel({ kind: 'tile', index })}>
+            <div className="turn-panel">
+              <p className="eyebrow">当前操作</p><h2>{mover.name}</h2>
+              <p className="turn-location">所在位置 · {currentTile?.name}</p>
+              {pending ? <>
+                <p className="turn-pending">待处理 · {board[pending.tileIndex].name}</p>
+                <button type="button" className="button button-primary" onClick={() => openPanel({ kind: 'landing' })}>继续结算</button>
+              </> : <form className="turn-panel-form" onSubmit={event => { event.preventDefault(); recordMove() }}>
+                <div className="turn-inputs">
+                  <label className="field"><span>移动玩家</span><select value={mover.id} onChange={event => { setSelectedMover(event.target.value); setTurnError('') }}>
+                    {session.players.map(player => <option key={player.id} value={player.id}>{player.name}</option>)}
+                  </select></label>
+                  <label className="field"><span>实体骰点合计</span><input value={steps} inputMode="numeric" onChange={event => { setSteps(event.target.value); setTurnError('') }} placeholder="2–12" /></label>
+                </div>
+                {turnError && <p role="alert" className="form-error">{turnError}</p>}
+                <div className="turn-controls"><button type="submit" className="button button-primary" disabled={stale}>移动并处理 <Icon name="arrow" size={16} /></button></div>
+              </form>}
+              <p className="turn-tip">在实体棋盘掷骰。点棋格可查详情或校正棋子。</p>
             </div>
-          </section>
-          <div className="content-grid">
-            <section className="panel">
-              <div className="section-heading"><h2>最近流水</h2><button type="button" className="text-button" onClick={() => navigate('history')}>查看全部 <Icon name="arrow" size={15} /></button></div>
-              <Ledger session={session} limit={3} />
-            </section>
-            <section className="panel">
-              <p className="eyebrow">常用操作</p>
-              <h2>棋盘快捷记账</h2>
-              <div className="shortcut-list">{rules.boardEvents.map(({ id, name, effect }) => {
-                if (effect.kind !== 'bank-payment') return null
-                const income = effect.direction === 'from-bank'
-                return <button className="shortcut" type="button" key={id} onClick={() => openPayment({ mode: income ? 'income' : 'expense', amount: effect.amount, note: name })}>
-                  <span>{id === 'go' ? '经过或到达起点' : name}</span><strong className={income ? 'positive' : 'negative'}>{income ? '+' : '−'}{effect.amount}</strong><Icon name="arrow" size={16} />
-                </button>
-              })}</div>
-            </section>
+          </BoardView>
+        </section>
+        <aside className="table-rail table-rail-tools" aria-label="银行与快捷操作">
+          <p className="table-rail-title">桌边工具</p>
+          <BankCard arrow={arrow} onAccount={() => openPanel({ kind: 'bank' })} onTransfer={transfer} />
+          <div className="rail-tools">
+            <button type="button" className="button button-secondary" onClick={() => openPanel({ kind: 'history' })}><Icon name="history" size={16} />查看流水</button>
+            <button type="button" className="button button-secondary" onClick={askUndo} disabled={!latestAction || stale}><Icon name="undo" size={16} />撤销最近一步</button>
           </div>
-        </> : screen === 'bank' && session ? <div className="content-grid bank-grid">
-          <section className="panel"><p className="eyebrow">银行工作台</p><h1 className="page-heading">记一笔</h1>
-            <PaymentForm key={formKey} session={session} onPay={pay} initial={prefill} />
+          <p className="rail-help">拖动付款方卡片上的箭头，放到收款方卡片。也可以点击箭头选择账户。</p>
+        </aside>
+      </div> : <div className="table-intro">
+        <section className="hero">
+          <div className="hero-copy"><span className="hero-chip"><span />实体桌游 · C1009</span><h1>围桌开局</h1><p>把棋盘、玩家和银行放在同一张桌上。<br />实体掷骰，助手记录位置与结算。</p></div>
+          <div className="hero-art" aria-hidden="true"><div className="art-orbit" /><div className="art-board"><span/><span/><span/><span/><span/><span/><span/><span/><div className="art-board-center"><Icon name="bank" size={54} /></div></div><div className="art-die"><Icon name="dice" size={50} /></div><div className="art-coin">¤</div></div>
+        </section>
+        <div className="content-grid">
+          <section className="panel"><p className="eyebrow">新对局</p><h2>设置这局游戏</h2>
+            {!initial.error && <SetupForm rules={rules} onStart={start} />}
           </section>
-          <section className="panel">
-            <p className="eyebrow">核对账户</p><h2>当前余额</h2>
-            <ul className="balance-list">{session.players.map((player, index) => <li key={player.id}>
-              <span className={`avatar ${playerColors[index % playerColors.length]}`}>{Array.from(player.name)[0]}</span>
-              <strong>{player.name}</strong><span>¤ {money.format(player.balance)}</span>
-            </li>)}</ul>
+          <section className="panel"><p className="eyebrow">快速试玩</p><h2>先走一圈看看</h2>
+            <ol className="steps"><li><span>01</span><div><strong>记录骰点</strong><p>从棋盘中央选择玩家，输入实体骰点。</p></div></li>
+              <li><span>02</span><div><strong>处理落地</strong><p>在浮板里购买地产、确认租金或处理卡牌。</p></div></li>
+              <li><span>03</span><div><strong>拖出箭头</strong><p>从玩家或银行拖向收款方，再确认金额。</p></div></li></ol>
+            {!initial.error && <button type="button" className="button button-primary" onClick={() => {
+              try { start(['玩家甲', '玩家乙'], rules.setup.startingBalance) }
+              catch (error) { setNotice(error instanceof Error ? error.message : '无法开始试玩。') }
+            }}>用两位示例玩家试玩 <Icon name="arrow" size={17} /></button>}
           </section>
-        </div> : session && <section className="panel history-panel">
-          <div className="section-heading"><div><p className="eyebrow">本局记录</p><h1 className="page-heading">交易流水</h1></div>
-            <button type="button" className="button button-secondary" disabled={!lastPayment || stale} onClick={confirmUndo}><Icon name="undo" size={17} />撤销最近一笔</button></div>
-          <Ledger session={session} />
-        </section>}
-        <footer className="footer"><span>大富翁助手 · 桌面银行</span><span>v0.1 · C1009</span></footer>
-      </main>
-      {confirmation && <ConfirmDialog confirmation={confirmation} onClose={() => setConfirmation(null)} />}
-    </div>
-  )
+        </div>
+      </div>}
+      <footer className="footer table-footer"><span>大富翁助手 · 实体桌游工作台</span><span>v0.2 · C1009</span></footer>
+    </main>
+    {arrow.drag && <TransferArrow drag={arrow.drag} />}
+    {floating && <FloatingPanel key={panel?.kind} title={floating.title} subtitle={floating.subtitle} onClose={() => openPanel(null)}>
+      {panelError && <p className="form-error" role="alert">{panelError}</p>}
+      {floating.body}
+    </FloatingPanel>}
+    {confirmation && <ConfirmDialog confirmation={confirmation} onClose={() => setConfirmation(null)} />}
+  </div>
 }

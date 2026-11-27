@@ -8,7 +8,7 @@ type Mode = 'transfer' | 'income' | 'expense'
 type PaymentFormProps = {
   session: Session
   onPay: (payment: Payment) => void
-  initial?: { mode: Mode; playerId?: string; amount?: number; note?: string }
+  initial?: { mode: Mode; playerId?: string; recipientId?: string; amount?: number; note?: string }
 }
 
 const MODES: ReadonlyArray<{ value: Mode; label: string }> = [
@@ -25,7 +25,7 @@ export function PaymentForm({ session, onPay, initial }: PaymentFormProps) {
   const { players } = session
   const [mode, setMode] = useState<Mode>(initial?.mode ?? 'transfer')
   const [fromId, setFromId] = useState(initial?.mode !== 'income' ? initial?.playerId ?? '' : '')
-  const [toId, setToId] = useState(initial?.mode === 'income' ? initial.playerId ?? '' : '')
+  const [toId, setToId] = useState(initial?.mode === 'income' ? initial.playerId ?? '' : initial?.recipientId ?? '')
   const [amount, setAmount] = useState(initial?.amount === undefined ? '' : String(initial.amount))
   const [note, setNote] = useState(initial?.note ?? '')
   const [error, setError] = useState('')

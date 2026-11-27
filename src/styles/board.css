@@ -1,0 +1,234 @@
+/* 棋盘外圈使用 11×11 网格，中央保留给回合操作。 */
+.monopoly-board-shell {
+  container-type: inline-size;
+  min-width: 0;
+  width: 100%;
+  max-width: 820px;
+  margin-inline: auto;
+}
+.monopoly-board-scroll {
+  overflow-x: auto;
+  min-width: 0;
+  width: 100%;
+  border-radius: 17px;
+  scrollbar-color: #59756a #233a31;
+}
+.monopoly-board {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1.18fr repeat(9, minmax(0, 1fr)) 1.18fr;
+  grid-template-rows: 1.18fr repeat(9, minmax(0, 1fr)) 1.18fr;
+  width: 100%;
+  min-width: 590px;
+  aspect-ratio: 1;
+  padding: 5px;
+  gap: 2px;
+  border: 1px solid #a69562;
+  border-radius: 16px;
+  background: #273b32;
+  box-shadow: inset 0 0 0 3px #182d24;
+}
+.board-center {
+  position: relative;
+  display: grid;
+  grid-area: 2 / 2 / 11 / 11;
+  place-items: center;
+  isolation: isolate;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid #667b5b;
+  border-radius: 9px;
+  background:
+    radial-gradient(ellipse at 50% 35%, #335b45 0%, transparent 64%),
+    repeating-linear-gradient(135deg, #d9e9ce05 0 1px, transparent 1px 7px),
+    #18382c;
+  color: #f8f1dc;
+}
+.board-center-lines {
+  position: absolute;
+  inset: 11px;
+  z-index: -1;
+  border: 1px solid #98a7785c;
+  border-radius: 8px;
+  pointer-events: none;
+}
+.board-center-lines::before,
+.board-center-lines::after {
+  position: absolute;
+  inset: 6px;
+  border: 1px solid #98a77830;
+  border-radius: 5px;
+  content: '';
+}
+.board-center-lines::after {
+  inset: 13% 18%;
+  transform: rotate(45deg);
+  border-color: #d5bc7432;
+  border-radius: 22%;
+}
+.board-center-content {
+  position: relative;
+  z-index: 1;
+  width: min(90%, 470px);
+  min-width: 0;
+  padding: 15px;
+  text-align: center;
+}
+.monopoly-board .board-tile {
+  position: relative;
+  display: flex;
+  min-height: 0;
+  min-width: 0;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 2px;
+  overflow: hidden;
+  padding: 2px 2px;
+  border: 1px solid #fff8e575;
+  border-radius: 5px;
+  background: #f3eed9;
+  color: #24372d;
+  font-size: clamp(.6rem, 1.53cqw, .82rem);
+  line-height: 1.14;
+  text-align: center;
+}
+.monopoly-board .board-tile[data-kind='street'] { padding-top: 7px; }
+.monopoly-board .board-tile[data-owned='true'] {
+  box-shadow: inset 0 0 0 2px var(--tile-owner);
+}
+.monopoly-board .board-tile[data-mortgaged='true'] {
+  background: #e2decf;
+}
+.monopoly-board .board-tile[data-corner='true'] {
+  background: #e1e7ce;
+  border-color: #e7e9b8;
+}
+.monopoly-board .board-tile[data-event='go'] {
+  background: #f4dd9d;
+  color: #543e1b;
+  border-color: #ffe8a8;
+}
+.monopoly-board .board-tile[data-event='go-to-jail'] {
+  background: #edddca;
+  color: #664434;
+}
+.monopoly-board .board-tile[data-active='true'] {
+  border-color: #c8942b;
+  box-shadow: inset 0 0 0 1px #e1ae40;
+}
+.monopoly-board .board-tile:hover { background: #fff7d5; }
+.monopoly-board .board-tile:focus-visible {
+  z-index: 1;
+  outline: 2px solid #f0c95f;
+  outline-offset: 1px;
+}
+.board-tile-band {
+  position: absolute;
+  top: 0;
+  inset-inline: 0;
+  height: 5px;
+  background: var(--tile-group);
+}
+.board-tile-caption {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  max-width: 100%;
+  gap: 1px;
+}
+.board-tile-name {
+  display: -webkit-box;
+  overflow: hidden;
+  font-weight: 700;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+.board-tile-symbol {
+  font-weight: 790;
+  font-size: 1.18em;
+  line-height: .93;
+  color: #526749;
+}
+.board-tile[data-corner='true'] .board-tile-symbol { font-size: 1.55em; }
+.board-tile[data-occupied='true']:not([data-corner='true']) .board-tile-symbol { display: none; }
+.board-tile-price {
+  color: #5b6757;
+  font-size: .8em;
+  white-space: nowrap;
+}
+.board-tile[data-occupied='true'] .board-tile-price { display: none; }
+.board-tile-property {
+  display: flex;
+  max-width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  white-space: nowrap;
+  font-size: max(8px, .77em);
+  line-height: 1;
+}
+.board-tile-owner {
+  display: inline-flex;
+  gap: 2px;
+  align-items: center;
+  min-width: 0;
+  padding: 1px 3px;
+  border: 1px solid #5e685452;
+  border-radius: 4px;
+  background: var(--tile-owner, #e5e7d2);
+}
+.board-tile-owner b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 660;
+}
+.board-tile-building {
+  flex: 0 0 auto;
+  border-radius: 3px;
+  padding: 2px;
+  color: #28513a;
+  background: #dce9c9;
+  font-weight: 770;
+}
+.board-tile-building[data-hotel='true'] {
+  background: #f4d0bb;
+  color: #803c2d;
+}
+.board-tokens {
+  position: relative;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 1px;
+}
+.board-token {
+  display: grid;
+  width: clamp(11px, 1.8cqw, 15px);
+  height: clamp(11px, 1.8cqw, 15px);
+  border: 1px solid #3c4a3d;
+  border-radius: 50%;
+  place-items: center;
+  font-size: clamp(7px, 1.15cqw, 9px);
+  font-weight: 790;
+  color: #182a24;
+  line-height: 1;
+}
+.board-tokens[data-crowded='true'] .board-token + .board-token { margin-inline-start: -3px; }
+.board-token[data-current='true'] { outline: 1px solid #1a3026; }
+.board-pan-hint { display: none; }
+@container (max-width: 589px) {
+  .board-center-content { width: min(90%, calc(100cqw - 24px)); padding-inline: 8px; }
+  .board-pan-hint {
+    display: block;
+    color: var(--muted, #657468);
+    margin: 4px 0 0;
+    font-size: .74rem;
+    text-align: center;
+  }
+  .monopoly-board .board-tile { font-size: .63rem; }
+}

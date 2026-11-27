@@ -1,3 +1,4 @@
+import { c1009Board } from './c1009-board.ts'
 import type { RulePack } from '../../game/rules/rule-pack.ts'
 
 // 版本规则包：每个版本的规则参数和棋盘事件集中维护在一份文件中。
@@ -32,3 +33,6 @@ export const c1009US2017 = {
     { id: 'go-to-jail', name: '前往监狱', trigger: 'land', effect: { kind: 'send-to-jail' } },
   ],
 } as const satisfies RulePack
+
+// 游戏页从同一个版本容器读取规则参数与棋盘布局。
+export const c1009Profile = { rules: c1009US2017, board: c1009Board } as const
