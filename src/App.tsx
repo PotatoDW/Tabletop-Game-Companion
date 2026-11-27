@@ -18,10 +18,11 @@ import { BankCard, PlayerCards, TransferArrow, useTransferArrow } from './featur
 import { FloatingPanel } from './features/table/FloatingPanel.tsx'
 import { LandingDetails, PlayerDetails, TileDetails } from './features/table/TableDetails.tsx'
 import { CardDecks } from './features/table/CardDecks.tsx'
-import { SettlementArrow, useSettlementQueue } from './features/table/SettlementArrow.tsx'
+import { SettlementArrow } from './features/table/SettlementArrow.tsx'
+import { recentAction, useTurnPlayback } from './features/table/turnPlayback.ts'
+import { RecentAction } from './features/table/RecentAction.tsx'
 
 const { rules, board, decks } = c1009Profile
-const currency = new Intl.NumberFormat('zh-CN')
 type Prefill = ComponentProps<typeof PaymentForm>['initial']
 type Panel =
   | { kind: 'bank' | 'history' | 'rules' | 'landing' | 'setup' }
@@ -49,9 +50,8 @@ export function App() {
   const [moveError, setMoveError] = useState('')
   const [notice, setNotice] = useState('')
   const [stale, setStale] = useState(false)
-  const [reveals, setReveals] = useState<TableSession['table']['draws']>([])
   const [autoOpenPending, setAutoOpenPending] = useState(false)
-  const settlements = useSettlementQueue()
+  const playback = useTurnPlayback(decks)
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null)
 
   useEffect(() => {
@@ -71,33 +71,22 @@ export function App() {
     setPanel(next)
   }
 
-  function commit(next: TableSession, effects?: { automatic?: boolean; cardRevealed?: boolean }) {
+  function commit(next: TableSession, automatic = false) {
     if (stale) throw new Error('本局已在其他标签页更新，请刷新后继续。')
-    // 先保存完整对局，再更新棋盘和余额。
+    // 先保存完整对局。播放只负责展示，刷新不会重复入账。
     saveSession(next, session)
     setSession(next)
-    if (next.id !== session?.id) {
-      settlements.clear()
-      return
-    }
-    const entries = next.entries.slice(0, next.entries.length - session.entries.length).reverse()
-    settlements.enqueue(entries.map((entry, index) => ({
-      entry,
-      fromName: accountName(next, entry.from),
-      toName: accountName(next, entry.to),
-      automatic: effects?.automatic ?? false,
-      delay: index === 0 && effects?.cardRevealed ? 520 : 0,
-    })))
+    if (session?.id === next.id) playback.begin(session, next, automatic)
+    else playback.clear()
   }
 
   function start(names: string[], balance: number) {
     const next = addTable(newSession(rules, names, balance))
     function finish() {
       commit(next)
-      setReveals([])
       setAutoOpenPending(false)
       setMoveError('')
-      setNotice('新对局已开始。')
+      setNotice('')
       openPanel(null)
     }
     if (!session) return finish()
@@ -105,6 +94,7 @@ export function App() {
   }
 
   function transfer(from: string, to?: string) {
+    if (playback.running) return
     let prefill: Prefill
     if (from === BANK) prefill = { mode: 'income', playerId: to }
     else if (to === BANK) prefill = { mode: 'expense', playerId: from }
@@ -115,7 +105,7 @@ export function App() {
   const arrow = useTransferArrow(transfer)
   const mover = session?.players.find(player => player.id === session.table.activePlayerId)
   const pending = session?.table.pending
-  const reveal = reveals[0]
+  const reveal = playback.shownCard
   const revealedCard = reveal ? decks[reveal.deck].find(card => card.id === reveal.cardId) : undefined
 
   function availableCards(deck: DeckId) {
@@ -126,37 +116,36 @@ export function App() {
   }
 
   useEffect(() => {
-    if (!autoOpenPending || reveals.length || settlements.queued) return
+    if (!autoOpenPending || playback.running) return
     setAutoOpenPending(false)
     if (pending) setPanel(current => current ?? { kind: 'landing' })
-  }, [autoOpenPending, reveals.length, settlements.queued, pending])
+  }, [autoOpenPending, playback.running, pending])
 
   function recordMove(playerId: string, targetIndex: number) {
-    if (!session || settlements.queued || reveals.length) return
+    if (!session || playback.running) return
     try {
       const next = movePlayerTo(session, rules, board, decks, playerId, targetIndex)
       if (next === session) return
-      const newDraws = next.table.draws
-      commit(next, { automatic: true, cardRevealed: newDraws.length > 0 })
-      setReveals(newDraws)
+      commit(next, true)
       setMoveError('')
-      const location = board[next.table.positions[playerId]].name
-      const payments = next.entries.length - session.entries.length
-      setNotice(`${accountName(next, playerId)} 到达${location}${payments ? `，自动入账 ${payments} 笔` : ''}。`)
+      setNotice('')
       setAutoOpenPending(!!next.table.pending)
     } catch (error) { setMoveError(error instanceof Error ? error.message : '无法记录移动。') }
   }
 
   function pay(payment: Payment) {
     if (!session) return
+    if (playback.running) throw new Error('请等本步演示结束后再付款。')
     const next = payAtTable(session, payment)
     commit(next)
-    setNotice(`${accountName(session, payment.from)} → ${accountName(session, payment.to)} · ¤ ${currency.format(payment.amount)} 已入账。`)
-    openPanel(next.table.pending ? { kind: 'landing' } : null)
+    setNotice('')
+    openPanel(null)
+    setAutoOpenPending(!!next.table.pending)
   }
 
   function panelAction(run: () => TableSession, message: string, nextPanel?: Panel | null) {
     try {
+      if (playback.running) throw new Error('请等本步演示结束。')
       const next = run()
       if (next !== session) commit(next)
       setPanelError('')
@@ -176,8 +165,7 @@ export function App() {
       run: () => {
         const next = undoTable(current)
         commit(next)
-        settlements.clear()
-        setReveals([])
+        playback.clear()
         setAutoOpenPending(false)
         setMoveError('')
         setNotice('已撤销最近一步。')
@@ -198,28 +186,28 @@ export function App() {
       const id = panel.id
       floating = {
         title: accountName(session, id), subtitle: '玩家详情',
-        body: <PlayerDetails session={session} board={board} id={id} onTransfer={() => transfer(id)} onTile={index => openPanel({ kind: 'tile', index })} />,
+        body: <PlayerDetails session={session} board={board} id={id} transferDisabled={playback.running || stale} onTransfer={() => transfer(id)} onTile={index => openPanel({ kind: 'tile', index })} />,
       }
     }
     if (panel.kind === 'bank') {
       floating = { title: '银行操作', subtitle: '选择要记的款项', body: <div className="float-body">
         <div className="float-actions">
-          <button type="button" className="button button-primary" onClick={() => transfer(BANK, pending?.playerId ?? mover?.id)}>向玩家发放 <Icon name="arrow" size={17} /></button>
-          <button type="button" className="button button-secondary" onClick={() => openPanel({ kind: 'payment', prefill: { mode: 'expense', playerId: pending?.playerId ?? mover?.id } })}>向玩家收款 <Icon name="arrow" size={17} /></button>
+          <button type="button" className="button button-primary" disabled={playback.running || stale} onClick={() => transfer(BANK, pending?.playerId ?? mover?.id)}>向玩家发放 <Icon name="arrow" size={17} /></button>
+          <button type="button" className="button button-secondary" disabled={playback.running || stale} onClick={() => openPanel({ kind: 'payment', prefill: { mode: 'expense', playerId: pending?.playerId ?? mover?.id } })}>向玩家收款 <Icon name="arrow" size={17} /></button>
           {rules.boardEvents.map(event => {
             const effect = event.effect
             if (effect.kind !== 'bank-payment') return null
-            return <button type="button" className="button button-secondary" key={event.id} onClick={() => openPanel({ kind: 'payment', prefill: {
+            return <button type="button" className="button button-secondary" key={event.id} disabled={playback.running || stale} onClick={() => openPanel({ kind: 'payment', prefill: {
               mode: effect.direction === 'from-bank' ? 'income' : 'expense',
               playerId: mover?.id, amount: effect.amount, note: `补记${event.name}`,
             } })}>补记{event.name}<strong>¤ {effect.amount}</strong></button>
           })}
-          <button type="button" className="button button-secondary" onClick={() => openPanel({ kind: 'payment', prefill: {
+          <button type="button" className="button button-secondary" disabled={playback.running || stale} onClick={() => openPanel({ kind: 'payment', prefill: {
             mode: 'expense', playerId: pending?.playerId ?? mover?.id, amount: rules.jail.releaseFee, note: '出狱费用',
           } })}>出狱费用<strong>¤ {rules.jail.releaseFee}</strong></button>
         </div>
         <p className="muted">起点奖励、固定租金和税费会随走棋结算。补记选项用于更正漏记。</p>
-        {pending && <button className="text-button" type="button" onClick={() => openPanel({ kind: 'landing' })}>返回待结算事件</button>}
+        {pending && !playback.running && <button className="text-button" type="button" onClick={() => openPanel({ kind: 'landing' })}>返回待结算事件</button>}
       </div> }
     }
     if (panel.kind === 'payment') {
@@ -243,7 +231,9 @@ export function App() {
     }
   }
 
-  const positionNames = Object.fromEntries(Object.entries(session?.table.positions ?? {}).map(([id, index]) => [id, board[index]?.name ?? '起点']))
+  const shownPositions = playback.positions ?? session?.table.positions ?? {}
+  const recent = session ? recentAction(session, decks, playback.operationId) : undefined
+  const positionNames = Object.fromEntries(Object.entries(shownPositions).map(([id, index]) => [id, board[index]?.name ?? '起点']))
   const propertyCounts: Record<string, number> = {}
   for (const property of Object.values(session?.table.properties ?? {})) {
     propertyCounts[property.ownerId] = (propertyCounts[property.ownerId] ?? 0) + 1
@@ -272,31 +262,31 @@ export function App() {
           <p className="table-rail-title">本局玩家 · {session.players.length} 人</p>
           <PlayerCards players={session.players} namesOfPositions={positionNames} propertyCounts={propertyCounts} activeId={mover.id}
             arrow={arrow} onAccount={id => openPanel({ kind: 'account', id })} onTransfer={transfer}
-            shownBalance={settlements.displayedBalance} posted={settlements.posted} />
+            shownBalance={playback.displayedBalance} posted={playback.posted} transferDisabled={playback.running || stale} />
         </aside>
         <section className="table-board-wrap" aria-label="游玩棋盘">
-          <BoardView board={board} players={session.players} positions={session.table.positions} properties={session.table.properties}
+          <BoardView board={board} players={session.players} positions={shownPositions} properties={session.table.properties}
             activePlayerId={mover.id} onTile={index => openPanel({ kind: 'tile', index })} onMove={recordMove}
-            movementBlocked={!!pending || stale || settlements.queued || reveals.length > 0}>
+            walk={playback.walk} movementBlocked={!!pending || stale || playback.running}>
             <CardDecks
               remaining={{
                 chance: availableCards('chance'),
                 'community-chest': availableCards('community-chest'),
               }}
               revealed={reveal && revealedCard ? {
-                deck: reveal.deck, title: revealedCard.title, description: revealedCard.description,
+                id: reveal.id, deck: reveal.deck, title: revealedCard.title, description: revealedCard.description,
                 playerName: accountName(session, reveal.playerId),
               } : undefined}
-              onDismiss={() => setReveals([])}
-              onNext={reveals.length > 1 ? () => setReveals(items => items.slice(1)) : undefined}
+              closing={playback.closingCard}
             />
           </BoardView>
         </section>
         <aside className="table-rail table-rail-tools" aria-label="银行与快捷操作">
           <p className="table-rail-title">桌边工具</p>
-          <BankCard arrow={arrow} onAccount={() => openPanel({ kind: 'bank' })} onTransfer={transfer} />
+          <BankCard arrow={arrow} onAccount={() => openPanel({ kind: 'bank' })} onTransfer={transfer} transferDisabled={playback.running || stale} />
+          {recent && <RecentAction title={recent.title} details={recent.details} playing={playback.running} />}
           <div className="rail-tools">
-            {pending && <button type="button" className="button table-pending-button" onClick={() => {
+            {pending && !playback.running && <button type="button" className="button table-pending-button" onClick={() => {
               setAutoOpenPending(false)
               openPanel({ kind: 'landing' })
             }}>处理待结算事项</button>}
@@ -326,10 +316,10 @@ export function App() {
           </section>
         </div>
       </div>}
-      <footer className="footer table-footer"><span>大富翁助手 · 实体桌游工作台</span><span>v0.3 · C1009</span></footer>
+      <footer className="footer table-footer"><span>大富翁助手 · 实体桌游工作台</span><span>v0.4 · C1009</span></footer>
     </main>
     {arrow.drag && <TransferArrow drag={arrow.drag} />}
-    {settlements.current && <SettlementArrow key={settlements.current.entry.id} settlement={settlements.current} />}
+    {playback.payment && <SettlementArrow key={playback.payment.entry.id} settlement={playback.payment} />}
     {floating && <FloatingPanel key={panel?.kind} title={floating.title} subtitle={floating.subtitle} onClose={() => openPanel(null)}>
       {panelError && <p className="form-error" role="alert">{panelError}</p>}
       {floating.body}

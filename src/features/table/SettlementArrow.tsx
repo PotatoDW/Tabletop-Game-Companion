@@ -1,61 +1,28 @@
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import type { LedgerEntry } from '../../game/ledger.ts'
 import { Icon } from '../../components/Icon.tsx'
 
-type Settlement = { entry: LedgerEntry; fromName: string; toName: string; automatic: boolean; delay?: number }
+export type Settlement = { entry: LedgerEntry; fromName: string; toName: string; automatic: boolean }
 type Point = { x: number; y: number }
 
-export function useSettlementQueue() {
-  const [queue, setQueue] = useState<Settlement[]>([])
-  const [visibleId, setVisibleId] = useState('')
-  const [postedId, setPostedId] = useState('')
-  const next = queue[0]
-
-  useEffect(() => {
-    if (!next) return
-    const id = next.entry.id
-    const delay = next.delay ?? 0
-    const show = window.setTimeout(() => setVisibleId(id), delay)
-    const post = window.setTimeout(() => setPostedId(id), delay + 320)
-    const complete = window.setTimeout(() => setQueue(items => items.filter(item => item.entry.id !== id)), delay + 1450)
-    return () => {
-      window.clearTimeout(show)
-      window.clearTimeout(post)
-      window.clearTimeout(complete)
-    }
-  }, [next])
-
-  function enqueue(items: Settlement[]) {
-    if (items.length) setQueue(current => [...current, ...items])
-  }
-
-  // 存档先原子提交。展示金额跟随每条箭头的动画抵达，随后与实际余额一致。
-  function displayedBalance(playerId: string, actual: number) {
-    return queue.reduceRight((balance, { entry }) => {
-      if (entry.id === postedId) return balance
-      if (entry.from === playerId) return balance + entry.amount
-      if (entry.to === playerId) return balance - entry.amount
-      return balance
-    }, actual)
-  }
-
-  return {
-    enqueue,
-    clear: () => setQueue([]),
-    queued: queue.length > 0,
-    current: next?.entry.id === visibleId ? next : undefined,
-    posted: next?.entry.id === postedId ? next.entry : undefined,
-    displayedBalance,
-  }
-}
-
-function accountPoint(accountId: string): Point | undefined {
+function accountRect(accountId: string): DOMRect | undefined {
   const node = [...document.querySelectorAll<HTMLElement>('[data-table-account]')]
     .find(card => card.dataset.tableAccount === accountId)
   if (!node) return
   const rect = node.getBoundingClientRect()
   if (rect.right < 8 || rect.left > window.innerWidth - 8 || rect.bottom < 8 || rect.top > window.innerHeight - 8) return
-  return { x: rect.left + rect.width * .5, y: Math.max(20, Math.min(window.innerHeight - 20, rect.top + rect.height * .4)) }
+  return rect
+}
+
+function accountPoint(rect: DOMRect, other: DOMRect): Point {
+  const center = rect.left + rect.width / 2
+  const otherCenter = other.left + other.width / 2
+  // 让箭头从卡片边缘进出，保留余额与正负金额的阅读空间。
+  const rightEdge = Math.abs(center - otherCenter) < 40 ? center < window.innerWidth / 2 : otherCenter > center
+  return {
+    x: rightEdge ? rect.right - 1 : rect.left + 1,
+    y: Math.max(20, Math.min(window.innerHeight - 20, rect.top + rect.height * .4)),
+  }
 }
 
 export function SettlementArrow({ settlement }: { settlement: Settlement }) {
@@ -63,9 +30,9 @@ export function SettlementArrow({ settlement }: { settlement: Settlement }) {
   const [line, setLine] = useState<{ start: Point; end: Point } | null>(null)
   useLayoutEffect(() => {
     function measure() {
-      const start = accountPoint(entry.from)
-      const end = accountPoint(entry.to)
-      setLine(start && end ? { start, end } : null)
+      const from = accountRect(entry.from)
+      const to = accountRect(entry.to)
+      setLine(from && to ? { start: accountPoint(from, to), end: accountPoint(to, from) } : null)
     }
     measure()
     window.addEventListener('resize', measure)
@@ -77,9 +44,11 @@ export function SettlementArrow({ settlement }: { settlement: Settlement }) {
   }, [entry.from, entry.to])
 
   const label = `¤ ${entry.amount.toLocaleString('zh-CN')}`
-  const description = `${automatic ? '自动结算' : '已记账'} · ${fromName} → ${toName}`
+  const reason = entry.note.trim() || (automatic ? '规则结算' : '自主转账')
+  const heading = `${automatic ? '自动结算' : '已记账'} · ${reason}`
+  const description = `${fromName} → ${toName}`
   if (!line) return <div className="settlement-receipt" role="status">
-    <span><Icon name="arrow" size={18} /> {description}</span><strong>{label}</strong>
+    <small>{heading}</small><span><Icon name="arrow" size={18} /> {description}</span><strong>{label}</strong>
   </div>
 
   const { start, end } = line
@@ -103,6 +72,6 @@ export function SettlementArrow({ settlement }: { settlement: Settlement }) {
       <path className="settlement-shadow" d={route} />
       <path className="settlement-line" d={route} pathLength="1" markerEnd="url(#settlement-arrowhead)" />
     </svg>
-    <div className="settlement-label" role="status" style={{ left: x, top: y }}><small>{description}</small><strong>{label}</strong></div>
+    <div className="settlement-label" role="status" style={{ left: x, top: y }}><small>{heading}</small><span>{description}</span><strong>{label}</strong></div>
   </div>
 }

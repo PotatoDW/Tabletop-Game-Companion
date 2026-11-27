@@ -102,9 +102,10 @@ type CardsProps = {
   arrow: ReturnType<typeof useTransferArrow>
   shownBalance?: (playerId: string, actual: number) => number
   posted?: LedgerEntry
+  transferDisabled?: boolean
 }
 
-export function PlayerCards({ players, namesOfPositions, propertyCounts, activeId, onAccount, onTransfer, arrow, shownBalance, posted }: CardsProps) {
+export function PlayerCards({ players, namesOfPositions, propertyCounts, activeId, onAccount, onTransfer, arrow, shownBalance, posted, transferDisabled }: CardsProps) {
   return <div className="table-player-list">
     {players.map((player, index) => {
       const delta = posted?.to === player.id ? posted.amount : posted?.from === player.id ? -posted.amount : 0
@@ -118,7 +119,7 @@ export function PlayerCards({ players, namesOfPositions, propertyCounts, activeI
         </span>
         <span className="account-meta">{namesOfPositions[player.id] ?? '起点'} · {propertyCounts[player.id] ?? 0} 处地产</span>
       </button>
-      <button type="button" className="account-link" aria-label={`从 ${player.name} 发起转账`} {...arrow.handle(player.id, () => onTransfer(player.id))}>
+      <button type="button" className="account-link" aria-label={`从 ${player.name} 发起转账`} disabled={transferDisabled} {...arrow.handle(player.id, () => onTransfer(player.id))}>
         <Icon name="arrow" size={16} /> 拉出转账箭头
       </button>
     </article>
@@ -126,12 +127,12 @@ export function PlayerCards({ players, namesOfPositions, propertyCounts, activeI
   </div>
 }
 
-export function BankCard({ arrow, onAccount, onTransfer }: Pick<CardsProps, 'arrow' | 'onAccount' | 'onTransfer'>) {
+export function BankCard({ arrow, onAccount, onTransfer, transferDisabled }: Pick<CardsProps, 'arrow' | 'onAccount' | 'onTransfer' | 'transferDisabled'>) {
   return <article className="table-account bank-account" data-table-account={BANK} data-target={arrow.drag?.target === BANK}>
     <button type="button" className="account-detail" aria-label="打开银行操作" onClick={() => onAccount(BANK)}>
       <span className="account-ident"><span className="account-dot bank-dot"><Icon name="bank" size={19} /></span><strong>银行</strong></span>
       <span className="account-meta">发放、收款与棋盘事件</span>
     </button>
-    <button type="button" className="account-link" aria-label="从银行发起付款" {...arrow.handle(BANK, () => onTransfer(BANK))}><Icon name="arrow" size={16} /> 拉出付款箭头</button>
+    <button type="button" className="account-link" aria-label="从银行发起付款" disabled={transferDisabled} {...arrow.handle(BANK, () => onTransfer(BANK))}><Icon name="arrow" size={16} /> 拉出付款箭头</button>
   </article>
 }

@@ -1,0 +1,149 @@
+import { useEffect, useState } from 'react'
+import type { CardDefinition } from '../../data/boards/c1009-cards.ts'
+import type { Decks, DrawnCard, TableSession } from '../../game/table.ts'
+import { accountName } from '../history/Ledger.tsx'
+import type { Settlement } from './SettlementArrow.tsx'
+
+export const PAYMENT_ARRIVAL_MS = 560
+const PAYMENT_DURATION_MS = 2600
+const CARD_CLOSE_MS = 380
+
+type Step =
+  | { kind: 'move'; playerId: string; path: readonly number[]; duration: number }
+  | { kind: 'payment'; settlement: Settlement; duration: number }
+  | { kind: 'card'; draw: DrawnCard; duration: number }
+  | { kind: 'card-close'; duration: number }
+
+type Run = {
+  operationId: string
+  steps: Step[]
+  index: number
+  initialPositions: TableSession['table']['positions']
+  postedId?: string
+}
+
+function cardOf(decks: Decks, draw: DrawnCard): CardDefinition | undefined {
+  return decks[draw.deck].find(card => card.id === draw.cardId)
+}
+
+function paymentText(session: TableSession, entryId: string) {
+  const entry = session.entries.find(item => item.id === entryId && !item.undoneAt)
+  if (!entry) return undefined
+  const reason = entry.note || '自主转账'
+  return `${reason} · ${accountName(session, entry.from)} → ${accountName(session, entry.to)} · ¤ ${entry.amount.toLocaleString('zh-CN')}`
+}
+
+export function recentAction(session: TableSession, decks: Decks, playingOperationId?: string) {
+  const operation = session.operations.find(item => item.id !== playingOperationId)
+  if (!operation) {
+    const entry = session.entries.find(item => !item.undoneAt)
+    const legacyText = !playingOperationId && entry ? paymentText(session, entry.id) : undefined
+    return legacyText ? { title: '最近一笔交易', details: [legacyText] } : { title: '新对局已开始', details: [] }
+  }
+
+  const details: string[] = []
+  if (operation.presentation?.length) {
+    for (const step of operation.presentation) {
+      if (step.kind === 'payment') {
+        const text = paymentText(session, step.entryId)
+        if (text) details.push(text)
+      } else if (step.kind === 'card') {
+        const card = cardOf(decks, step.draw)
+        if (card) details.push(`${step.draw.deck === 'chance' ? '机会' : '公益福利'} · ${card.title} · ${card.description}`)
+      }
+    }
+  } else {
+    for (const id of [...operation.entryIds].reverse()) {
+      const text = paymentText(session, id)
+      if (text) details.push(text)
+    }
+  }
+  return { title: operation.label, details }
+}
+
+export function useTurnPlayback(decks: Decks) {
+  const [run, setRun] = useState<Run | null>(null)
+  const current = run?.steps[run.index]
+  const operationId = run?.operationId
+  const index = run?.index
+
+  useEffect(() => {
+    if (!current || index === undefined || !operationId) return
+    const payment = current.kind === 'payment' ? current.settlement.entry : undefined
+    const arrival = payment ? window.setTimeout(() => {
+      setRun(previous => previous?.operationId === operationId && previous.index === index
+        ? { ...previous, postedId: payment.id } : previous)
+    }, PAYMENT_ARRIVAL_MS) : undefined
+    const completion = window.setTimeout(() => {
+      setRun(previous => {
+        if (previous?.operationId !== operationId || previous.index !== index) return previous
+        return index + 1 < previous.steps.length ? { ...previous, index: index + 1, postedId: undefined } : null
+      })
+    }, current.duration)
+    return () => {
+      if (arrival !== undefined) window.clearTimeout(arrival)
+      window.clearTimeout(completion)
+    }
+  }, [current, operationId, index])
+
+  function begin(before: TableSession, next: TableSession, automatic = false) {
+    const operation = next.operations[0]
+    if (!operation || next.operations.length <= before.operations.length) return
+    const source = operation.presentation?.length ? operation.presentation
+      : [...operation.entryIds].reverse().map(entryId => ({ kind: 'payment' as const, entryId }))
+    const steps: Step[] = []
+    for (const step of source) {
+      if (step.kind === 'move' && step.path.length >= 2) {
+        const duration = Math.max(850, Math.min(1520, 450 + 135 * (step.path.length - 1)))
+        steps.push({ ...step, duration })
+      } else if (step.kind === 'payment') {
+        const entry = next.entries.find(candidate => candidate.id === step.entryId)
+        if (entry) steps.push({
+          kind: 'payment', duration: PAYMENT_DURATION_MS,
+          settlement: { entry, fromName: accountName(next, entry.from), toName: accountName(next, entry.to), automatic },
+        })
+      } else if (step.kind === 'card') {
+        const card = cardOf(decks, step.draw)
+        if (card) steps.push({ ...step, duration: Math.min(3400, Math.max(2000, 1200 + card.description.length * 45)) })
+      }
+    }
+    if (steps.some(step => step.kind === 'card')) steps.push({ kind: 'card-close', duration: CARD_CLOSE_MS })
+    if (!steps.length) return
+    setRun({ operationId: operation.id, steps, index: 0, initialPositions: before.table.positions })
+  }
+
+  const previousSteps = run?.steps.slice(0, run.index) ?? []
+  const positions = run ? { ...run.initialPositions } : undefined
+  if (positions) for (const step of previousSteps) {
+    if (step.kind === 'move') positions[step.playerId] = step.path[step.path.length - 1]
+  }
+
+  const shownCard = current?.kind === 'card' ? current.draw
+    : [...previousSteps].reverse().find((step): step is Extract<Step, { kind: 'card' }> => step.kind === 'card')?.draw
+  const remaining = run?.steps.slice(run.index) ?? []
+
+  return {
+    begin,
+    clear: () => setRun(null),
+    running: !!run,
+    operationId,
+    positions,
+    walk: current?.kind === 'move' ? {
+      id: `${operationId}-${index}`, playerId: current.playerId, path: current.path, durationMs: current.duration - 155,
+    } : undefined,
+    shownCard,
+    closingCard: current?.kind === 'card-close',
+    payment: current?.kind === 'payment' ? current.settlement : undefined,
+    posted: current?.kind === 'payment' && current.settlement.entry.id === run?.postedId ? current.settlement.entry : undefined,
+    displayedBalance(playerId: string, actual: number) {
+      // 用已保存的最终余额逆推尚未播放的款项。箭头到达时两端同时更新。
+      return remaining.reduceRight((balance, step) => {
+        if (step.kind !== 'payment' || step.settlement.entry.id === run?.postedId) return balance
+        const { entry } = step.settlement
+        if (entry.from === playerId) return balance + entry.amount
+        if (entry.to === playerId) return balance - entry.amount
+        return balance
+      }, actual)
+    },
+  }
+}

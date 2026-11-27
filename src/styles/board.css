@@ -282,6 +282,52 @@
   filter: drop-shadow(0 2px 7px #42211e99);
 }
 
+/* 松手后，沿实际路径播放棋子移动。光带和加深的落点在演示期间保持可见。 */
+.monopoly-board .board-tile[data-walk-trail='true'] {
+  background: #ffe8ad;
+  box-shadow: inset 0 0 0 2px #dcae5f;
+}
+.monopoly-board .board-tile[data-walk-destination='true'] {
+  background: #ffedb1;
+  outline: 3px solid #be6931;
+  outline-offset: -3px;
+  box-shadow: inset 0 0 0 5px #f8d18c;
+}
+.board-token[data-walking='true'] { visibility: hidden; }
+.board-walk-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+.board-walk-line { position: absolute; inset: 0; width: 100%; height: 100%; }
+.board-walk-line polyline {
+  fill: none;
+  stroke: #b36c30;
+  stroke-width: 3;
+  stroke-dasharray: 3 5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: .72;
+}
+.board-walking-piece {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  width: clamp(22px, 3.6cqw, 31px);
+  aspect-ratio: 1;
+  place-items: center;
+  border: 2px solid #4b3923;
+  border-radius: 50%;
+  color: #182a24;
+  font-size: clamp(.7rem, 1.65cqw, .9rem);
+  font-weight: 850;
+  line-height: 1;
+  box-shadow: 0 3px 8px #30221875, 0 0 0 2px #fff3ce;
+}
+.board-walking-piece[data-landed='true'] { box-shadow: 0 3px 8px #30221875, 0 0 0 4px #f2bd67; }
+
 /* 深色棋盘中央的两叠牌以不同颜色和符号区分。 */
 .board-decks {
   position: relative;
@@ -294,6 +340,16 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: clamp(18px, 5cqw, 50px);
   width: min(100%, 320px);
+  transition: opacity .36s ease-out;
+}
+.board-deck-pair[data-revealed='true'] { opacity: .42; }
+.board-card-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .board-deck {
   --deck-ink: #f8d190;
@@ -338,6 +394,9 @@
 .board-deck > small { margin-top: 4px; color: #d8e6d6; font-size: .73rem; }
 .board-card-reveal {
   --card-accent: #9d423c;
+  --card-origin-x: -82px;
+  --card-origin-y: 0px;
+  --card-origin-tilt: -9deg;
   position: absolute;
   top: 50%;
   left: 50%;
@@ -353,12 +412,17 @@
   border-radius: 15px;
   background: #fffaf0;
   color: #28372e;
-  box-shadow: 0 14px 45px #0e231be0, 0 0 0 100vmax #0e241c50;
+  box-shadow: 0 14px 45px #0e231be0;
   transform: translate(-50%, -50%);
-  animation: board-reveal .24s ease-out both;
+  animation: board-reveal .62s cubic-bezier(.2, .7, .28, 1) both;
   text-align: left;
 }
-.board-card-reveal[data-deck='community-chest'] { --card-accent: #286a68; }
+.board-card-reveal[data-deck='community-chest'] {
+  --card-accent: #286a68;
+  --card-origin-x: 82px;
+  --card-origin-tilt: 9deg;
+}
+.board-card-reveal[data-closing='true'] { animation: board-return .36s ease-in both; }
 .board-card-origin {
   color: var(--card-accent);
   font-weight: 800;
@@ -381,8 +445,18 @@
 .board-card-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .board-card-actions .button { min-height: 34px; font-size: .81rem; padding: 5px 9px; }
 @keyframes board-reveal {
-  from { opacity: .35; transform: translate(-50%, -43%) scale(.94); }
+  from {
+    opacity: .25;
+    transform: translate(-50%, -50%) translate(var(--card-origin-x), var(--card-origin-y)) scale(.43) rotate(var(--card-origin-tilt));
+  }
   to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+@keyframes board-return {
+  from { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  to {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate(var(--card-origin-x), var(--card-origin-y)) scale(.43) rotate(var(--card-origin-tilt));
+  }
 }
 @container (max-width: 500px) {
   .board-deck-pair { width: min(100%, 240px); }
@@ -390,5 +464,6 @@
   .board-card-reveal { max-height: 250px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .board-card-reveal { animation: none; }
+  .board-card-reveal, .board-card-reveal[data-closing='true'] { animation: none; }
+  .board-deck-pair { transition: none; }
 }

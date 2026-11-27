@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { BoardTile, StreetGroup } from '../../data/boards/c1009-board.ts'
 import '../../styles/board.css'
@@ -28,6 +28,7 @@ type Drag = {
   moved: boolean
 }
 type Arrow = { start: Point; end: Point; target?: number }
+type Walk = { id: string; playerId: string; path: readonly number[]; durationMs: number }
 
 type Props = {
   board: readonly BoardTile[]
@@ -38,6 +39,7 @@ type Props = {
   onTile: (index: number) => void
   onMove: (playerId: string, tileIndex: number) => void
   movementBlocked?: boolean
+  walk?: Walk
   children?: ReactNode
 }
 
@@ -95,7 +97,80 @@ function edgeVelocity(position: number, lower: number, upper: number) {
   return 0
 }
 
-export function BoardView({ board, players, positions, properties, activePlayerId, onTile, onMove, movementBlocked = false, children }: Props) {
+function WalkingPiece({ walk, playerIndex }: { walk: Walk; playerIndex: number }) {
+  const layer = useRef<HTMLDivElement>(null)
+  const piece = useRef<HTMLSpanElement>(null)
+  const trail = useRef<SVGPolylineElement>(null)
+  const { path, durationMs } = walk
+
+  useLayoutEffect(() => {
+    const overlay = layer.current
+    const pawn = piece.current
+    const board = overlay?.parentElement
+    const viewport = board?.parentElement
+    if (!overlay || !board || !viewport || !pawn || path.length < 2) return
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const travelMs = Math.max(1, durationMs - Math.min(380, durationMs * .27))
+    let points: Point[] = []
+    let frame = 0
+    let elapsed = 0
+    const startedAt = performance.now()
+
+    function renderPoint() {
+      if (!pawn || !viewport || !points.length) return
+      const progress = reducedMotion ? 1 : Math.max(0, Math.min(1, elapsed / travelMs))
+      const offset = progress * (points.length - 1)
+      const index = Math.min(points.length - 2, Math.floor(offset))
+      const start = points[index]
+      const end = points[index + 1]
+      const fraction = offset - index
+      const x = start.x + (end.x - start.x) * fraction
+      const y = start.y + (end.y - start.y) * fraction
+      pawn.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`
+      pawn.dataset.landed = String(progress === 1)
+      // 手机横向浏览时，只在棋子快离开可见范围时移动视窗。
+      const edge = Math.min(55, viewport.clientWidth * .15)
+      if (x < viewport.scrollLeft + edge) viewport.scrollLeft = x - edge
+      if (x > viewport.scrollLeft + viewport.clientWidth - edge) viewport.scrollLeft = x - viewport.clientWidth + edge
+    }
+
+    function measure() {
+      if (!overlay || !board) return
+      const bounds = overlay.getBoundingClientRect()
+      const measured = path.flatMap(index => {
+        const tile = board.querySelector<HTMLElement>(`.board-tile[data-board-index="${index}"]`)
+        if (!tile) return []
+        const rect = tile.getBoundingClientRect()
+        return [{ x: rect.left + rect.width / 2 - bounds.left, y: rect.top + rect.height / 2 - bounds.top }]
+      })
+      points = measured.length === path.length ? measured : []
+      trail.current?.setAttribute('points', points.map(({ x, y }) => `${x},${y}`).join(' '))
+      renderPoint()
+    }
+
+    function tick(now: number) {
+      elapsed = now - startedAt
+      renderPoint()
+      if (elapsed < travelMs) frame = requestAnimationFrame(tick)
+    }
+
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(board)
+    if (!reducedMotion) frame = requestAnimationFrame(tick)
+    return () => {
+      observer.disconnect()
+      cancelAnimationFrame(frame)
+    }
+  }, [path, durationMs])
+
+  return <div className="board-walk-layer" ref={layer} aria-hidden="true">
+    <svg className="board-walk-line"><polyline ref={trail} /></svg>
+    <span className="board-walking-piece" ref={piece} style={{ background: playerColor(playerIndex) }}>{playerIndex + 1}</span>
+  </div>
+}
+
+export function BoardView({ board, players, positions, properties, activePlayerId, onTile, onMove, movementBlocked = false, walk, children }: Props) {
   const playerIndices = new Map(players.map((player, index) => [player.id, index]))
   const scrollArea = useRef<HTMLDivElement>(null)
   const drag = useRef<Drag | null>(null)
@@ -213,6 +288,9 @@ export function BoardView({ board, players, positions, properties, activePlayerI
   }
 
   const selectedPlayer = players.find(player => player.id === selected)
+  const walkingPlayerIndex = walk ? playerIndices.get(walk.playerId) : undefined
+  const walkDestination = walk?.path.at(-1)
+  const walkPath = new Set(walk?.path)
 
   return (
     <section className="monopoly-board-shell" aria-label="游戏棋盘" onKeyDown={event => {
@@ -222,7 +300,9 @@ export function BoardView({ board, players, positions, properties, activePlayerI
         setSelected(null)
       }
     }}>
-      <p className="board-selection-status" role="status">{selectedPlayer
+      <p className="board-selection-status" role="status">{walk && walkingPlayerIndex !== undefined && walkDestination !== undefined
+        ? `正在演示${players[walkingPlayerIndex].name}移动到${board[walkDestination]?.name ?? '目标格'}。`
+        : selectedPlayer
         ? `已选择${selectedPlayer.name}，点击目标棋格移动。`
         : '拖动棋子到目标格，也可点选棋子后点击目标格。'}</p>
       <div ref={scrollArea} className="monopoly-board-scroll">
@@ -263,6 +343,8 @@ export function BoardView({ board, players, positions, properties, activePlayerI
                 data-occupied={occupants.length > 0}
                 data-mortgaged={property?.mortgaged || undefined}
                 data-drop-target={arrow?.target === index || undefined}
+                data-walk-trail={walkPath.has(index) || undefined}
+                data-walk-destination={walkDestination === index || undefined}
                 key={tile.id}
                 style={style}
               >
@@ -295,6 +377,7 @@ export function BoardView({ board, players, positions, properties, activePlayerI
                         className="board-token"
                         data-piece-id={player.id}
                         data-current={player.id === activePlayerId}
+                        data-walking={walk?.playerId === player.id || undefined}
                         aria-label={`${player.name}棋子，当前位置${tile.name}`}
                         aria-pressed={selected === player.id}
                         disabled={movementBlocked}
@@ -317,6 +400,8 @@ export function BoardView({ board, players, positions, properties, activePlayerI
               </div>
             )
           })}
+          {walk && walk.path.length > 1 && walkingPlayerIndex !== undefined &&
+            <WalkingPiece key={walk.id} walk={walk} playerIndex={walkingPlayerIndex} />}
         </div>
       </div>
       <p className="board-pan-hint">向两侧滑动查看整张棋盘</p>

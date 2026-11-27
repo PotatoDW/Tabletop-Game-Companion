@@ -28,6 +28,11 @@ export type LandingQuote = {
 
 export type Decks = Readonly<Record<DeckId, readonly CardDefinition[]>>
 export type DrawnCard = { id: string; deck: DeckId; cardId: string; playerId: string }
+export type PresentationStep =
+  | { kind: 'move'; playerId: string; path: number[] }
+  | { kind: 'payment'; entryId: string }
+  | { kind: 'card'; draw: DrawnCard }
+type PresentationDraft = Exclude<PresentationStep, { kind: 'payment' }> | { kind: 'payment'; paymentIndex: number }
 export type TableDeckState = {
   deckQueues: Record<DeckId, string[]>
   draws: DrawnCard[]
@@ -45,6 +50,7 @@ export type TableOperation = {
   label: string
   before: { players: Session['players']; table: TableState }
   entryIds: string[]
+  presentation?: PresentationStep[]
 }
 export type TableSession = Session & { table: TableState; operations: TableOperation[] }
 
@@ -95,9 +101,15 @@ function commit(
   table: TableState,
   label: string,
   payments: readonly Payment[] = [],
+  drafts?: readonly PresentationDraft[],
 ): TableSession {
   const next = payments.reduce<Session>((state, payment) => applyPayment(state, payment), session)
   const entryIds = next.entries.slice(0, next.entries.length - session.entries.length).map(entry => entry.id)
+  const chronologicalIds = [...entryIds].reverse()
+  const presentation = drafts
+    ? drafts.map((step): PresentationStep => step.kind === 'payment'
+      ? { kind: 'payment', entryId: chronologicalIds[step.paymentIndex] } : step)
+    : chronologicalIds.map((entryId): PresentationStep => ({ kind: 'payment', entryId }))
   return {
     ...session,
     players: next.players,
@@ -109,6 +121,7 @@ function commit(
       label,
       before: { players: session.players, table: session.table },
       entryIds,
+      ...(presentation.length ? { presentation } : {}),
     }, ...session.operations],
   }
 }
@@ -176,36 +189,62 @@ function resolveMove(
   const target = getTile(board, targetIndex)
   const table = { ...session.table, positions: { ...session.table.positions }, activePlayerId: playerId, draws: [] as DrawnCard[] }
   const payments: Payment[] = []
+  const presentation: PresentationDraft[] = []
   let projected: Session = session
 
   function queue(items: readonly Payment[]) {
     if (!canCoverPayments(projected.players, items)) return false
     // 用已有付款规则验证整个批次，失败时不会提交其中任何一笔。
     projected = items.reduce<Session>((state, item) => applyPayment(state, item), projected)
+    items.forEach((_, index) => presentation.push({ kind: 'payment', paymentIndex: payments.length + index }))
     payments.push(...items)
     return true
+  }
+
+  function showMovement(path: number[]) {
+    if (path.length > 1) presentation.push({ kind: 'move', playerId, path })
   }
 
   function sendToJail(tileIndex: number) {
     const jail = board.findIndex(tile => tile.kind === 'event' && tile.eventId === 'just-visiting')
     if (jail < 0) throw new Error('本棋盘缺少监狱格。')
+    if (table.positions[playerId] !== jail) showMovement([table.positions[playerId], jail])
     table.positions[playerId] = jail
     table.pending = { kind: 'jail', playerId, tileIndex }
   }
 
-  function follow(target: number, collectPassing: boolean, collectOnGo: boolean, rentMultiplier?: number, dice?: number) {
+  function follow(
+    target: number,
+    collectPassing: boolean,
+    collectOnGo: boolean,
+    rentMultiplier?: number,
+    dice?: number,
+    route: 'forward' | 'backward' | 'direct' = collectPassing ? 'forward' : 'direct',
+  ) {
     getTile(board, target)
     const start = table.positions[playerId]
-    if (collectPassing) {
-      const distance = forwardDistance(start, target, board.length)
-      for (let step = 1; step < distance; step += 1) {
-        const tile = getTile(board, (start + step) % board.length)
+    if (route === 'direct') {
+      if (target !== start) showMovement([start, target])
+    } else {
+      const forward = route === 'forward'
+      const distance = forward ? forwardDistance(start, target, board.length) : forwardDistance(target, start, board.length)
+      let path = [start]
+      for (let step = 1; step <= distance; step += 1) {
+        const index = (start + (forward ? step : -step) + board.length) % board.length
+        path.push(index)
+        if (!collectPassing || step === distance) continue
+        const tile = getTile(board, index)
         if (tile.kind !== 'event') continue
         const event = findBoardEvent(rules, tile.eventId)
         if (event?.trigger !== 'land-or-pass') continue
         const payment = paymentForEvent(playerId, event)
-        if (payment && !queue([payment])) throw new Error('余额不足以支付经过该格产生的费用。')
+        if (!payment) continue
+        // 到达会触发款项的棋格后停一下，结算完成才继续沿路径走。
+        showMovement(path)
+        if (!queue([payment])) throw new Error('余额不足以支付经过该格产生的费用。')
+        path = [index]
       }
+      showMovement(path)
     }
     table.positions[playerId] = target
     settleAt(target, collectOnGo, rentMultiplier, dice)
@@ -257,7 +296,9 @@ function resolveMove(
     }
     const { effect, title } = card
     table.deckQueues = { ...table.deckQueues, [deck]: effect.kind === 'keep' ? remaining : [...remaining, id] }
-    table.draws = [...table.draws, { id: globalThis.crypto.randomUUID(), deck, cardId: id, playerId }]
+    const draw = { id: globalThis.crypto.randomUUID(), deck, cardId: id, playerId }
+    table.draws = [...table.draws, draw]
+    presentation.push({ kind: 'card', draw })
     const note = '抽牌：' + title
 
     function applyCardPayments(items: Payment[]) {
@@ -297,12 +338,12 @@ function resolveMove(
         return
       case 'move': {
         const target = board.findIndex(tile => tile.id === effect.targetId)
-        follow(target, effect.collectGo, effect.collectGo)
+        follow(target, effect.collectGo, effect.collectGo, undefined, undefined, 'forward')
         return
       }
       case 'back': {
         const target = (tileIndex - effect.spaces % board.length + board.length) % board.length
-        follow(target, false, false)
+        follow(target, false, false, undefined, undefined, 'backward')
         return
       }
       case 'nearest': {
@@ -322,7 +363,7 @@ function resolveMove(
   const label = actualTile.id === target.id
     ? `${player.name}走到「${target.name}」`
     : `${player.name}走到「${target.name}」，随后前往「${actualTile.name}」`
-  return commit(session, table, label, payments)
+  return commit(session, table, label, payments, presentation)
 }
 
 export function movePlayer(
@@ -368,7 +409,9 @@ export function moveToken(session: TableSession, board: readonly BoardTile[], pl
     ...session.table,
     positions: { ...session.table.positions, [playerId]: tileIndex },
     draws: [],
-  }, `校正${player.name}的位置到「${tile.name}」`)
+  }, `校正${player.name}的位置到「${tile.name}」`, [], [
+    { kind: 'move', playerId, path: [session.table.positions[playerId], tileIndex] },
+  ])
 }
 
 export function setActivePlayer(session: TableSession, id: string): TableSession {

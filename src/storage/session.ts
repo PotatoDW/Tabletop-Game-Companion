@@ -75,6 +75,11 @@ function hasCard(deck: unknown, cardId: unknown) {
   return (deck === 'chance' || deck === 'community-chest') && decks[deck].some(card => card.id === cardId)
 }
 
+function isDraw(value: unknown, playerIds: ReadonlySet<string>): value is TableDeckState['draws'][number] {
+  return isObject(value) && isNonemptyText(value.id) && hasCard(value.deck, value.cardId)
+    && typeof value.playerId === 'string' && playerIds.has(value.playerId)
+}
+
 function isDeckState(value: Record<string, unknown>, playerIds: ReadonlySet<string>) {
   if (!isObject(value.deckQueues) || !isObject(value.heldCards) || !Array.isArray(value.draws)) return false
   const placed = new Set<string>()
@@ -98,8 +103,7 @@ function isDeckState(value: Record<string, unknown>, playerIds: ReadonlySet<stri
   }
   const drawIds = new Set<string>()
   for (const draw of value.draws) {
-    if (!isObject(draw) || !isNonemptyText(draw.id) || drawIds.has(draw.id) || !hasCard(draw.deck, draw.cardId)
-      || typeof draw.playerId !== 'string' || !playerIds.has(draw.playerId)) return false
+    if (!isDraw(draw, playerIds) || drawIds.has(draw.id)) return false
     drawIds.add(draw.id)
   }
   return true
@@ -151,6 +155,38 @@ function isTable(value: unknown, playerIds: ReadonlySet<string>, requireDecks: b
   return false
 }
 
+function isPresentation(
+  value: unknown,
+  playerIds: ReadonlySet<string>,
+  startPositions: Readonly<Record<string, number>>,
+  entryIds: readonly string[],
+) {
+  // 旧存档没有演示顺序。已有顺序的存档须和棋子起点、流水顺序匹配。
+  if (value === undefined) return true
+  if (!Array.isArray(value)) return false
+  const positions = new Map(Object.entries(startPositions))
+  const draws = new Set<string>()
+  let paymentIndex = entryIds.length - 1
+  for (const step of value) {
+    if (!isObject(step)) return false
+    if (step.kind === 'move') {
+      if (typeof step.playerId !== 'string' || !playerIds.has(step.playerId)
+        || !Array.isArray(step.path) || step.path.length < 2 || step.path.length > board.length
+        || !step.path.every(isPosition) || step.path[0] !== positions.get(step.playerId)) return false
+      positions.set(step.playerId, step.path[step.path.length - 1])
+    } else if (step.kind === 'payment') {
+      if (paymentIndex < 0 || step.entryId !== entryIds[paymentIndex]) return false
+      paymentIndex -= 1
+    } else if (step.kind === 'card') {
+      if (!isDraw(step.draw, playerIds) || draws.has(step.draw.id)) return false
+      draws.add(step.draw.id)
+    } else {
+      return false
+    }
+  }
+  return paymentIndex === -1
+}
+
 function isTableSession(value: unknown, requireDecks: true): value is TableSession
 function isTableSession(value: unknown, requireDecks: false): value is SavedTable
 function isTableSession(value: unknown, requireDecks: boolean): value is SavedTable {
@@ -171,6 +207,7 @@ function isTableSession(value: unknown, requireDecks: boolean): value is SavedTa
     for (const id of operation.entryIds) {
       if (typeof id !== 'string' || !availableEntries.delete(id)) return false
     }
+    if (!isPresentation(operation.presentation, playerIds, operation.before.table.positions, operation.entryIds)) return false
     operationIds.add(operation.id)
   }
   return true

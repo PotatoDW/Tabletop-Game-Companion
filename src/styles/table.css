@@ -119,7 +119,7 @@
 .settlement-overlay { position: fixed; inset: 0; z-index: 17; pointer-events: none; }
 .settlement-svg { width: 100%; height: 100%; overflow: visible; }
 .settlement-shadow { stroke: #262b1d9e; stroke-width: 10; stroke-linecap: round; fill: none; }
-.settlement-line { fill: none; stroke: #f5bc52; stroke-width: 6; stroke-linecap: round; stroke-dasharray: 1; animation: settlement-draw .32s ease-out both; }
+.settlement-line { fill: none; stroke: #f5bc52; stroke-width: 6; stroke-linecap: round; stroke-dasharray: 1; animation: settlement-draw .56s ease-out both; }
 .settlement-label, .settlement-receipt {
   display: grid; gap: 3px; align-items: center; justify-items: center; text-align: center;
   border-radius: 12px; border: 1px solid #f8da8b; background: #173e30; color: #fff9de;
@@ -141,3 +141,6 @@
   .settlement-line, .settlement-label, .account-delta { animation: none; }
 }
 .rent-input-method { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+.settlement-label span { font-size: .86rem; font-weight: 700; overflow-wrap: anywhere; }
+.settlement-receipt small { color: #e8edce; font-size: .77rem; }

@@ -24,13 +24,13 @@ export function PlayerSummary({ session, board, id, role }: {
   </div>
 }
 
-export function PlayerDetails({ session, board, id, onTransfer, onTile }: {
-  session: TableSession; board: readonly BoardTile[]; id: string; onTransfer: () => void; onTile: (index: number) => void
+export function PlayerDetails({ session, board, id, onTransfer, onTile, transferDisabled }: {
+  session: TableSession; board: readonly BoardTile[]; id: string; onTransfer: () => void; onTile: (index: number) => void; transferDisabled?: boolean
 }) {
   const properties = board.flatMap((tile, index) => session.table.properties[tile.id]?.ownerId === id ? [{ tile, index }] : [])
   return <div className="float-body">
     <PlayerSummary session={session} board={board} id={id} role="玩家状态" />
-    <div className="form-actions"><button type="button" className="button button-primary" onClick={onTransfer}>发起转账</button></div>
+    <div className="form-actions"><button type="button" className="button button-primary" disabled={transferDisabled} onClick={onTransfer}>发起转账</button></div>
     {!!session.table.heldCards[id]?.length && <p className="float-quote">持有 {session.table.heldCards[id].length} 张出狱卡</p>}
     <h3>名下地产</h3>
     {properties.length ? <ul className="float-properties">{properties.map(({ tile, index }) => {
