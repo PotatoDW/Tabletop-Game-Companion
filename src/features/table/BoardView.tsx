@@ -3,16 +3,22 @@ import { createPortal } from 'react-dom'
 import type { BoardTile, StreetGroup } from '../../data/boards/c1009-board.ts'
 import '../../styles/board.css'
 
-const playerColors = ['#f4bf72', '#80c7c8', '#f2a0a1', '#bdb4ef', '#c4dc89', '#f4a8d6']
+const playerColors = ['#2563eb', '#e11d48', '#059669', '#d97706', '#7c3aed', '#0891b2']
 
-const groupColors: Record<StreetGroup, string> = {
-  brown: '#9a603d', 'light-blue': '#77b9d9', pink: '#cf77a6', orange: '#df9254',
-  red: '#cb5e62', yellow: '#d6ac3b', green: '#5d9b71', 'dark-blue': '#5577aa',
+export const groupColors: Record<StreetGroup, string> = {
+  brown: '#92400e',
+  'light-blue': '#38bdf8',
+  pink: '#ec4899',
+  orange: '#f97316',
+  red: '#ef4444',
+  yellow: '#eab308',
+  green: '#16a34a',
+  'dark-blue': '#1d4ed8',
 }
 
 const eventSymbols: Record<string, string> = {
-  go: '↰', 'just-visiting': '▤', 'free-parking': 'P', 'go-to-jail': '↪',
-  chance: '?', 'community-chest': '◇', 'income-tax': '¤', 'luxury-tax': '¤',
+  go: 'GO', 'just-visiting': '狱', 'free-parking': 'P', 'go-to-jail': '↪',
+  chance: '?', 'community-chest': '◇', 'income-tax': '税', 'luxury-tax': '奢',
 }
 
 type Player = { id: string; name: string; balance: number }
@@ -36,6 +42,7 @@ type Props = {
   positions: Readonly<Record<string, number>>
   properties: Readonly<Record<string, Property>>
   activePlayerId: string
+  previewIndex?: number
   onTile: (index: number) => void
   onMove: (playerId: string, tileIndex: number) => void
   movementBlocked?: boolean
@@ -45,7 +52,7 @@ type Props = {
 }
 
 export function playerColor(index: number): string {
-  return playerColors[index] ?? '#d6d8c9'
+  return playerColors[index] ?? '#475569'
 }
 
 // 起点在右下角，从底边向左依次排列 40 格。
@@ -58,8 +65,8 @@ function coordinates(index: number): CSSProperties {
 
 function eventSymbol(tile: BoardTile) {
   if (tile.kind === 'event') return eventSymbols[tile.eventId] ?? '·'
-  if (tile.kind === 'railroad') return '═'
-  if (tile.kind === 'utility') return 'ϟ'
+  if (tile.kind === 'railroad') return '轨'
+  if (tile.kind === 'utility') return '电'
   return undefined
 }
 
@@ -76,17 +83,16 @@ function MovementArrow({ arrow }: { arrow: Arrow }) {
   const dy = end.y - start.y
   const lift = Math.min(95, Math.hypot(dx, dy) * 0.22)
   const path = `M ${start.x} ${start.y} C ${start.x + dx * .25} ${start.y + dy * .2 - lift}, ${start.x + dx * .78} ${end.y - lift}, ${end.x} ${end.y}`
-  const color = target === undefined ? '#ff936d' : '#ffd18c'
-  // 放在页面根部，避免棋盘滚动区裁掉指向箭头。
+  const color = target === undefined ? '#f97316' : '#2563eb'
   return createPortal(<svg className="board-movement-arrow" aria-hidden="true">
     <defs>
-      <marker id={id} markerWidth="22" markerHeight="22" refX="19" refY="11" markerUnits="userSpaceOnUse" orient="auto">
-        <path d="M0 0L22 11L0 22L5 11Z" fill={color} />
+      <marker id={id} markerWidth="20" markerHeight="20" refX="17" refY="10" markerUnits="userSpaceOnUse" orient="auto">
+        <path d="M0 0L20 10L0 20L5 10Z" fill={color} />
       </marker>
     </defs>
-    <circle cx={start.x} cy={start.y} r="7" fill={color} />
-    <path d={path} stroke="#3a221f" strokeWidth="10" fill="none" strokeLinecap="round" opacity=".75" />
-    <path d={path} stroke={color} strokeWidth="5.5" fill="none" strokeLinecap="round" markerEnd={`url(#${id})`} />
+    <circle cx={start.x} cy={start.y} r="6.5" fill={color} />
+    <path d={path} stroke="#0f172a" strokeWidth="9" fill="none" strokeLinecap="round" opacity=".32" />
+    <path d={path} stroke={color} strokeWidth="4.5" fill="none" strokeLinecap="round" markerEnd={`url(#${id})`} />
   </svg>, document.body)
 }
 
@@ -129,7 +135,6 @@ function WalkingPiece({ walk, playerIndex }: { walk: Walk; playerIndex: number }
       const y = start.y + (end.y - start.y) * fraction
       pawn.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`
       pawn.dataset.landed = String(progress === 1)
-      // 手机横向浏览时，只在棋子快离开可见范围时移动视窗。
       const edge = Math.min(55, viewport.clientWidth * .15)
       if (x < viewport.scrollLeft + edge) viewport.scrollLeft = x - edge
       if (x > viewport.scrollLeft + viewport.clientWidth - edge) viewport.scrollLeft = x - viewport.clientWidth + edge
@@ -171,7 +176,10 @@ function WalkingPiece({ walk, playerIndex }: { walk: Walk; playerIndex: number }
   </div>
 }
 
-export function BoardView({ board, players, positions, properties, activePlayerId, onTile, onMove, movementBlocked = false, blockedMessage, walk, children }: Props) {
+export function BoardView({
+  board, players, positions, properties, activePlayerId, previewIndex,
+  onTile, onMove, movementBlocked = false, blockedMessage, walk, children,
+}: Props) {
   const playerIndices = new Map(players.map((player, index) => [player.id, index]))
   const scrollArea = useRef<HTMLDivElement>(null)
   const drag = useRef<Drag | null>(null)
@@ -225,7 +233,6 @@ export function BoardView({ board, players, positions, properties, activePlayerI
     const dy = edgeVelocity(y, 0, window.innerHeight)
     if (!dx && !dy) return
 
-    // 窄屏拖到棋盘边缘时，给棋盘留出平移空间。
     const previousLeft = area.scrollLeft
     const previousTop = window.scrollY
     if (dx) area.scrollLeft += dx
@@ -273,7 +280,6 @@ export function BoardView({ board, players, positions, properties, activePlayerI
     const target = moved ? tileAt(scrollArea.current, end) : undefined
     cancel(event.pointerId)
     if (!moved) return
-    // 捕获期间释放指针还可能生成一次点击。
     suppressClick.current = current.playerId
     setSelected(null)
     if (!movementBlocked && target !== undefined && target !== current.tileIndex) onMove(current.playerId, target)
@@ -301,15 +307,16 @@ export function BoardView({ board, players, positions, properties, activePlayerI
         setSelected(null)
       }
     }}>
-      <p className="board-selection-status" role="status">{walk && walkingPlayerIndex !== undefined && walkDestination !== undefined
-        ? `正在演示${players[walkingPlayerIndex].name}移动到${board[walkDestination]?.name ?? '目标格'}。`
-        : selectedPlayer
-        ? `已选择${selectedPlayer.name}，点击目标棋格移动。`
-        : blockedMessage ?? '拖动棋子到目标格，也可点选棋子后点击目标格。'}</p>
+      {(selectedPlayer || blockedMessage || walk) && <p className="board-selection-status" role="status">
+        {walk && walkingPlayerIndex !== undefined && walkDestination !== undefined
+          ? `正在演示 ${players[walkingPlayerIndex].name} 移动到「${board[walkDestination]?.name ?? '目标格'}」`
+          : selectedPlayer
+          ? `已选中 ${selectedPlayer.name} 的棋子，点击任意目标格即可移动（Esc 取消）`
+          : blockedMessage}
+      </p>}
       <div ref={scrollArea} className="monopoly-board-scroll">
         <div className="monopoly-board">
           <div className="board-center">
-            <div className="board-center-lines" aria-hidden="true" />
             <div className="board-center-content">{children}</div>
           </div>
           {board.map((tile, index) => {
@@ -323,7 +330,7 @@ export function BoardView({ board, players, positions, properties, activePlayerI
               : property?.buildings ? `${property.buildings} 栋房屋` : '无建筑'
             const description = [
               `第 ${index + 1} 格 ${tile.name}`,
-              tile.kind !== 'event' && (owner ? `归 ${owner.name} · ${buildingLabel}` : `无主 · ${tile.price} 游戏币`),
+              tile.kind !== 'event' && (owner ? `归 ${owner.name} · ${buildingLabel}` : `无主 · ¤ ${tile.price}`),
               property?.mortgaged && '已抵押',
               occupants.length > 0 && `${occupants.map(player => player.name).join('、')}在此`,
             ].filter(Boolean).join('，')
@@ -344,6 +351,7 @@ export function BoardView({ board, players, positions, properties, activePlayerI
                 data-occupied={occupants.length > 0}
                 data-mortgaged={property?.mortgaged || undefined}
                 data-drop-target={arrow?.target === index || undefined}
+                data-preview-target={previewIndex === index || undefined}
                 data-walk-trail={walkPath.has(index) || undefined}
                 data-walk-destination={walkDestination === index || undefined}
                 key={tile.id}
@@ -361,12 +369,14 @@ export function BoardView({ board, players, positions, properties, activePlayerI
                 </span>
                 {tile.kind !== 'event' && (owner ? (
                   <span className="board-tile-property" aria-hidden="true">
-                    <span className="board-tile-owner"><span>{(ownerIndex ?? 0) + 1}</span><b>{owner.name}</b></span>
+                    <span className="board-tile-owner" title={`归 ${owner.name}`}>{(ownerIndex ?? 0) + 1}</span>
                     {property?.mortgaged
-                      ? <span className="board-tile-building">抵押</span>
-                      : property?.buildings ? <span className="board-tile-building" data-hotel={property.buildings === 5}>{property.buildings === 5 ? '酒店' : `${property.buildings}屋`}</span> : null}
+                      ? <span className="board-tile-building" data-mortgaged="true">押</span>
+                      : property?.buildings
+                        ? <span className="board-tile-building" data-hotel={property.buildings === 5}>{property.buildings === 5 ? '酒' : `${property.buildings}屋`}</span>
+                        : null}
                   </span>
-                ) : <span className="board-tile-price" aria-hidden="true">¤ {tile.price}</span>)}
+                ) : <span className="board-tile-price" aria-hidden="true">¤{tile.price}</span>)}
                 {occupants.length > 0 && (
                   <span className="board-tokens" data-crowded={occupants.length > 3}>
                     {occupants.map(player => {

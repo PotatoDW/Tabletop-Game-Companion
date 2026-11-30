@@ -3,13 +3,15 @@ import { readFile, access } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { fileURLToPath } from 'node:url'
 import { extname, join } from 'node:path'
-import { handleRuleExtraction } from './deepseek-rules.mjs'
+import { handleRuleExtraction, handleRuleStatus } from './deepseek-rules.mjs'
+import { getLanAddresses, handleLanEvents, handleLanInfo, handleLanState } from './lan-sync.mjs'
 
 const root = fileURLToPath(new URL('../dist/', import.meta.url))
 const index = join(root, 'index.html')
-const host = '127.0.0.1'
+const bindHost = '0.0.0.0'
+const localHost = '127.0.0.1'
 const port = 4386
-const url = `http://${host}:${port}`
+const url = `http://${localHost}:${port}`
 const shouldOpen = process.argv.includes('--open')
 const mediaTypes = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' }
 const identity = 'monopoly-table-companion'
@@ -26,10 +28,13 @@ catch {
   process.exit(1)
 }
 
-// 固定本机地址让每次打开都能找到同一份浏览器存档。
 const server = createServer(async (request, response) => {
   const pathname = (request.url ?? '').split('?')[0]
+  if (pathname === '/api/rules/status') return handleRuleStatus(request, response)
   if (pathname === '/api/rules/extract') return handleRuleExtraction(request, response)
+  if (pathname === '/api/lan/info') return handleLanInfo(request, response)
+  if (pathname === '/api/lan/state') return handleLanState(request, response)
+  if (pathname === '/api/lan/events') return handleLanEvents(request, response)
   if (pathname === '/.monopoly-companion') {
     response.end(identity)
     return
@@ -65,8 +70,13 @@ server.once('error', async (error) => {
   }
   process.exitCode = 1
 })
-server.listen(port, host, () => {
-  console.log(`大富翁助手已启动：${url}`)
-  console.log('关闭此窗口会停止应用，已保存的对局可在下次启动后继续。')
+
+server.listen(port, bindHost, () => {
+  console.log(`大富翁助手已启动（本机）：${url}`)
+  const lanList = getLanAddresses(port)
+  if (lanList.length) {
+    console.log(`局域网多手机联机地址：${lanList.map(item => item.url).join(' / ')}`)
+  }
+  console.log('同一 Wi-Fi 或手机热点下，扫码或打开局域网地址即可多手机实时联机。')
   openApp()
 })

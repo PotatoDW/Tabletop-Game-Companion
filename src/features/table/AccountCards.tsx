@@ -1,7 +1,9 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import type { BoardTile } from '../../data/boards/c1009-board.ts'
 import { BANK, type LedgerEntry, type Session } from '../../game/ledger.ts'
+import type { PropertyState } from '../../game/table.ts'
 import { Icon } from '../../components/Icon.tsx'
-import { playerColor } from './BoardView.tsx'
+import { groupColors, playerColor } from './BoardView.tsx'
 
 type Drag = {
   from: string
@@ -54,7 +56,6 @@ export function useTransferArrow(onTransfer: (from: string, to: string) => void)
     const target = accountAt(event.clientX, event.clientY)?.dataset.tableAccount
     cancel()
     if (moved) {
-      // 拖放结束后抑制浏览器合成的点击，以免覆盖已选中的收款方。
       ignoreClickUntil.current = Date.now() + 450
       if (target && target !== current.from) onTransfer(current.from, target)
     }
@@ -80,23 +81,28 @@ export function TransferArrow({ drag }: { drag: Drag }) {
   const dy = end.y - start.y
   const lift = Math.min(84, Math.hypot(dx, dy) * 0.22)
   const curve = `M ${start.x} ${start.y} C ${start.x + dx * .28} ${start.y + dy * .2 - lift}, ${start.x + dx * .78} ${end.y - lift}, ${end.x} ${end.y}`
+  const stroke = target ? '#2563eb' : '#f97316'
   return <svg className="transfer-arrow" aria-hidden="true">
     <defs>
-      <marker id="table-arrow-head" markerWidth="21" markerHeight="19" refX="18" refY="9.5" orient="auto" markerUnits="userSpaceOnUse">
-        <path d="M0 0L21 9.5L0 19L5 9.5Z" fill={target ? '#ffe4a0' : '#ff8155'} />
+      <marker id="table-arrow-head" markerWidth="20" markerHeight="18" refX="17" refY="9" orient="auto" markerUnits="userSpaceOnUse">
+        <path d="M0 0L20 9L0 18L5 9Z" fill={stroke} />
       </marker>
     </defs>
-    <circle cx={start.x} cy={start.y} r="6" fill="#ffb489" />
-    <path d={curve} stroke="#1c211c" strokeWidth="9" fill="none" opacity=".68" strokeLinecap="round" />
-    <path d={curve} stroke={target ? '#ffe4a0' : '#ff8155'} strokeWidth="5" fill="none" strokeLinecap="round" markerEnd="url(#table-arrow-head)" />
+    <circle cx={start.x} cy={start.y} r="6" fill={stroke} />
+    <path d={curve} stroke="#0f172a" strokeWidth="9" fill="none" opacity=".28" strokeLinecap="round" />
+    <path d={curve} stroke={stroke} strokeWidth="4.5" fill="none" strokeLinecap="round" markerEnd="url(#table-arrow-head)" />
   </svg>
 }
 
 type CardsProps = {
   players: Session['players']
+  board: readonly BoardTile[]
+  properties: Readonly<Record<string, PropertyState>>
+  heldCards: Readonly<Record<string, readonly unknown[]>>
   namesOfPositions: Readonly<Record<string, string>>
-  propertyCounts: Readonly<Record<string, number>>
   activeId: string
+  canSwitchActive?: boolean
+  onSelectActive?: (id: string) => void
   onAccount: (id: string) => void
   onTransfer: (from: string, to?: string) => void
   arrow: ReturnType<typeof useTransferArrow>
@@ -105,34 +111,116 @@ type CardsProps = {
   transferDisabled?: boolean
 }
 
-export function PlayerCards({ players, namesOfPositions, propertyCounts, activeId, onAccount, onTransfer, arrow, shownBalance, posted, transferDisabled }: CardsProps) {
+export function PlayerCards({
+  players, board, properties, heldCards, namesOfPositions, activeId,
+  canSwitchActive = true, onSelectActive, onAccount, onTransfer, arrow, shownBalance, posted, transferDisabled,
+}: CardsProps) {
   return <div className="table-player-list">
     {players.map((player, index) => {
       const delta = posted?.to === player.id ? posted.amount : posted?.from === player.id ? -posted.amount : 0
-      return <article className="table-account" data-table-account={player.id}
-      data-target={arrow.drag?.target === player.id} data-active={player.id === activeId} key={player.id}>
-      <button type="button" className="account-detail" onClick={() => onAccount(player.id)} aria-label={`查看 ${player.name} 详情`}>
-        <span className="account-ident"><span className="account-dot" style={{ background: playerColor(index) }}>{index + 1}</span>
-          <strong>{player.name}</strong>{player.id === activeId && <span className="account-active">当前</span>}</span>
-        <span className="account-money">¤ {(shownBalance?.(player.id, player.balance) ?? player.balance).toLocaleString('zh-CN')}
-          {!!delta && <span key={posted?.id} className={`account-delta ${delta > 0 ? 'positive' : 'negative'}`}>{delta > 0 ? '+' : '−'}{Math.abs(delta).toLocaleString('zh-CN')}</span>}
-        </span>
-        <span className="account-meta">{namesOfPositions[player.id] ?? '起点'} · {propertyCounts[player.id] ?? 0} 处地产</span>
-      </button>
-      <button type="button" className="account-link" aria-label={`从 ${player.name} 发起转账`} disabled={transferDisabled} {...arrow.handle(player.id, () => onTransfer(player.id))}>
-        <Icon name="arrow" size={16} /> 拉出转账箭头
-      </button>
-    </article>
+      const cash = shownBalance?.(player.id, player.balance) ?? player.balance
+      const ownedTiles = board.filter(tile => tile.kind !== 'event' && properties[tile.id]?.ownerId === player.id)
+      const assetValue = ownedTiles.reduce((sum, tile) => {
+        if (tile.kind === 'event') return sum
+        const prop = properties[tile.id]
+        const baseVal = prop.mortgaged ? tile.mortgage : tile.price
+        const bVal = tile.kind === 'street' ? prop.buildings * tile.buildCost : 0
+        return sum + baseVal + bVal
+      }, cash)
+      const jailCards = heldCards[player.id]?.length ?? 0
+      const isActive = player.id === activeId
+      const color = playerColor(index)
+
+      return <article
+        className="table-account"
+        data-table-account={player.id}
+        data-target={arrow.drag?.target === player.id}
+        data-active={isActive}
+        style={{ '--player-accent': color } as React.CSSProperties}
+        key={player.id}
+      >
+        <div className="account-main" onClick={() => {
+          if (!isActive && canSwitchActive && onSelectActive) onSelectActive(player.id)
+        }}>
+          <div className="account-ident">
+            <span className="account-dot" style={{ background: color }}>{index + 1}</span>
+            <div className="account-title-group">
+              <strong>{player.name}</strong>
+              <span className="account-location">
+                <Icon name="pin" size={12} /> {namesOfPositions[player.id] ?? '起点'}
+              </span>
+            </div>
+            {isActive && <span className="account-active">当前回合</span>}
+          </div>
+
+          <div className="account-balance-row">
+            <span className="account-money">
+              ¤ {cash.toLocaleString('zh-CN')}
+              {!!delta && <span key={posted?.id} className={`account-delta ${delta > 0 ? 'positive' : 'negative'}`}>
+                {delta > 0 ? '+' : '−'}{Math.abs(delta).toLocaleString('zh-CN')}
+              </span>}
+            </span>
+            <span className="account-worth">总资产 ¤ {assetValue.toLocaleString('zh-CN')}</span>
+          </div>
+
+          {(ownedTiles.length > 0 || jailCards > 0) && <div className="account-assets-strip">
+            {ownedTiles.length > 0 && <span className="account-deed-dots" title={`持有 ${ownedTiles.length} 处地产`}>
+              {ownedTiles.map(tile => {
+                const prop = properties[tile.id]
+                const dotColor = tile.kind === 'street' ? groupColors[tile.group]
+                  : tile.kind === 'railroad' ? '#334155' : '#64748b'
+                return <span
+                  key={tile.id}
+                  className="deed-dot"
+                  data-mortgaged={prop.mortgaged || undefined}
+                  style={{ background: dotColor }}
+                  title={`${tile.name}${prop.mortgaged ? '（已抵押）' : prop.buildings ? `（${prop.buildings === 5 ? '酒店' : prop.buildings + '屋'}）` : ''}`}
+                />
+              })}
+              <small>{ownedTiles.length} 地</small>
+            </span>}
+            {jailCards > 0 && <span className="account-jail-pill">出狱卡 ×{jailCards}</span>}
+          </div>}
+        </div>
+
+        <div className="account-footer">
+          <button type="button" className="account-action-btn" onClick={() => onAccount(player.id)}>
+            详情与地产
+          </button>
+          <button type="button" className="account-link" aria-label={`从 ${player.name} 发起转账`}
+            disabled={transferDisabled} {...arrow.handle(player.id, () => onTransfer(player.id))}>
+            <Icon name="transfer" size={14} /> 转账 / 拖拽
+          </button>
+        </div>
+      </article>
     })}
   </div>
 }
 
-export function BankCard({ arrow, onAccount, onTransfer, transferDisabled }: Pick<CardsProps, 'arrow' | 'onAccount' | 'onTransfer' | 'transferDisabled'>) {
+export function BankCard({ arrow, onAccount, onTransfer, onReceive, transferDisabled }: {
+  arrow: ReturnType<typeof useTransferArrow>
+  onAccount: (id: string) => void
+  onTransfer: (from: string, to?: string) => void
+  onReceive: () => void
+  transferDisabled?: boolean
+}) {
   return <article className="table-account bank-account" data-table-account={BANK} data-target={arrow.drag?.target === BANK}>
-    <button type="button" className="account-detail" aria-label="打开银行操作" onClick={() => onAccount(BANK)}>
-      <span className="account-ident"><span className="account-dot bank-dot"><Icon name="bank" size={19} /></span><strong>银行</strong></span>
-      <span className="account-meta">发放、收款与棋盘事件</span>
+    <div className="bank-header">
+      <button type="button" className="bank-title-btn" onClick={() => onAccount(BANK)}>
+        <span className="account-dot bank-dot"><Icon name="bank" size={17} /></span>
+        <div>
+          <strong>中央银行</strong>
+          <small>快捷发钱、收款与补记事件</small>
+        </div>
+      </button>
+    </div>
+    <div className="bank-quick-row">
+      <button type="button" className="button button-secondary" disabled={transferDisabled} onClick={() => onTransfer(BANK)}>银行发钱</button>
+      <button type="button" className="button button-secondary" disabled={transferDisabled} onClick={onReceive}>向银行付款</button>
+    </div>
+    <button type="button" className="account-link" aria-label="从银行拖拽发起付款"
+      disabled={transferDisabled} {...arrow.handle(BANK, () => onTransfer(BANK))}>
+      <Icon name="arrow" size={14} /> 拖向玩家卡片直接发钱
     </button>
-    <button type="button" className="account-link" aria-label="从银行发起付款" disabled={transferDisabled} {...arrow.handle(BANK, () => onTransfer(BANK))}><Icon name="arrow" size={16} /> 拉出付款箭头</button>
   </article>
 }

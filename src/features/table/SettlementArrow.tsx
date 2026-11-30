@@ -67,7 +67,7 @@ export function SettlementArrow({ settlement }: { settlement: Settlement }) {
   return <div className="settlement-overlay">
     <svg className="settlement-svg" aria-hidden="true">
       <defs><marker id="settlement-arrowhead" markerWidth="20" markerHeight="18" refX="17" refY="9" orient="auto" markerUnits="userSpaceOnUse">
-        <path d="M0 0L20 9L0 18L5 9Z" fill="#f5bc52" />
+        <path d="M0 0L20 9L0 18L5 9Z" fill="#2563eb" />
       </marker></defs>
       <path className="settlement-shadow" d={route} />
       <path className="settlement-line" d={route} pathLength="1" markerEnd="url(#settlement-arrowhead)" />

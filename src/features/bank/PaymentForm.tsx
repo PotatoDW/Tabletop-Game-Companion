@@ -17,7 +17,7 @@ const MODES: ReadonlyArray<{ value: Mode; label: string }> = [
   { value: 'expense', label: '向银行付款' },
 ]
 
-const QUICK_AMOUNTS = [10, 50, 100, 200, 500]
+const QUICK_AMOUNTS = [20, 50, 100, 200, 500]
 const formatAmount = new Intl.NumberFormat('zh-CN')
 
 export function PaymentForm({ session, onPay, initial }: PaymentFormProps) {
@@ -130,6 +130,12 @@ export function PaymentForm({ session, onPay, initial }: PaymentFormProps) {
             edit()
           }}>{preset}</button>
         ))}
+        {mode !== 'income' && payer && payer.balance > 0 && (
+          <button type="button" className="button button-secondary" aria-pressed={validAmount && value === payer.balance} onClick={() => {
+            setAmount(String(payer.balance))
+            edit()
+          }}>全部余额 ({formatAmount.format(payer.balance)})</button>
+        )}
       </div>
 
       <label className="field" htmlFor={`${id}-note`}>

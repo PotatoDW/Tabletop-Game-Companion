@@ -392,7 +392,7 @@ export function movePlayerTo(
   session: TableSession,
   rules: RulePack,
   board: readonly BoardTile[],
-  decks: Decks,
+  decks: Decks | undefined,
   playerId: string,
   targetIndex: number,
 ): TableSession {
@@ -425,6 +425,53 @@ export function setActivePlayer(session: TableSession, id: string): TableSession
   if (session.table.activePlayerId === id) return session
   // 选中下一位玩家属于操作界面状态，不占用一步撤销。
   return { ...session, table: { ...session.table, activePlayerId: id }, revision: nextRevision(session) }
+}
+
+export function advanceTurn(session: TableSession): TableSession {
+  requireClearLanding(session)
+  if (session.players.length < 2) return session
+  const currentIndex = session.players.findIndex(player => player.id === session.table.activePlayerId)
+  const nextPlayer = session.players[(currentIndex + 1) % session.players.length]
+  return setActivePlayer(session, nextPlayer.id)
+}
+
+export function moveToTile(
+  session: TableSession,
+  rules: RulePack,
+  board: readonly BoardTile[],
+  decks: Decks | undefined,
+  playerId: string,
+  targetIndex: number,
+  options: { collectGo: boolean; triggerEvents: boolean },
+): TableSession {
+  requireClearLanding(session)
+  const player = getPlayer(session, playerId)
+  const target = getTile(board, targetIndex)
+  const start = session.table.positions[playerId]
+  if (!options.triggerEvents) {
+    const payments: Payment[] = []
+    if (options.collectGo && (targetIndex === 0 || targetIndex < start)) {
+      const goPay = paymentForEvent(playerId, findBoardEvent(rules, 'go'))
+      if (goPay) payments.push(goPay)
+    }
+    return commit(
+      session,
+      { ...session.table, positions: { ...session.table.positions, [playerId]: targetIndex }, activePlayerId: playerId, draws: [] },
+      `${player.name}移动到「${target.name}」`,
+      payments,
+      start !== targetIndex ? [{ kind: 'move', playerId, path: [start, targetIndex] }] : [],
+    )
+  }
+  const distance = forwardDistance(start, targetIndex, board.length)
+  return resolveMove(
+    session,
+    rules,
+    board,
+    playerId,
+    targetIndex,
+    options.collectGo ? (distance || board.length) : undefined,
+    decks,
+  )
 }
 
 export function quoteLanding(session: TableSession, rules: RulePack, board: readonly BoardTile[], roll?: number): LandingQuote | null {
@@ -583,8 +630,213 @@ export function changeBuildings(
   const note = delta > 0 ? (buildings === 5 ? '升级酒店' : '购买房屋') : (property.buildings === 5 ? '出售酒店' : '出售房屋')
   const payment = delta > 0
     ? { from: property.ownerId, to: BANK, amount: tile.buildCost, note: `${tile.name}${note}` }
-    : { from: BANK, to: property.ownerId, amount: tile.buildCost / 2, note: `${tile.name}${note}` }
+    : { from: BANK, to: property.ownerId, amount: Math.max(1, Math.floor(tile.buildCost / 2)), note: `${tile.name}${note}` }
   return commit(session, { ...session.table, properties }, `${tile.name}${note}`, [payment])
+}
+
+export function redemptionPrice(tile: Extract<BoardTile, { mortgage: number }>, rules: RulePack) {
+  return Math.ceil(tile.mortgage * (1 + rules.mortgage.redemptionInterestPercent / 100))
+}
+
+export function toggleMortgage(
+  session: TableSession,
+  rules: RulePack,
+  board: readonly BoardTile[],
+  tileId: string,
+): TableSession {
+  const tile = board.find(candidate => candidate.id === tileId)
+  const property = session.table.properties[tileId]
+  if (!tile || tile.kind === 'event' || !property) throw new Error('只有已购入的地产可以办理抵押或赎回。')
+  if (!property.mortgaged) {
+    if (tile.kind === 'street') {
+      const hasBuildings = board
+        .filter(candidate => candidate.kind === 'street' && candidate.group === tile.group)
+        .some(candidate => (session.table.properties[candidate.id]?.buildings ?? 0) > 0)
+      if (hasBuildings) throw new Error('请先售出同色组的所有房屋和酒店，再办理抵押。')
+    }
+    const properties = { ...session.table.properties, [tileId]: { ...property, mortgaged: true } }
+    return commit(session, { ...session.table, properties }, `抵押「${tile.name}」`, [
+      { from: BANK, to: property.ownerId, amount: tile.mortgage, note: `${tile.name}抵押借款` },
+    ])
+  }
+  const cost = redemptionPrice(tile, rules)
+  const properties = { ...session.table.properties, [tileId]: { ...property, mortgaged: false } }
+  return commit(session, { ...session.table, properties }, `赎回「${tile.name}」`, [
+    { from: property.ownerId, to: BANK, amount: cost, note: `${tile.name}赎回` },
+  ])
+}
+
+export function transferProperty(
+  session: TableSession,
+  board: readonly BoardTile[],
+  tileId: string,
+  newOwnerId: string,
+  price = 0,
+): TableSession {
+  const tile = board.find(candidate => candidate.id === tileId)
+  const property = session.table.properties[tileId]
+  if (!tile || tile.kind === 'event' || !property) throw new Error('只有已购入的地产可以过户交易。')
+  if (property.ownerId === newOwnerId) throw new Error('请选择其他玩家作为接收方。')
+  if (session.table.pending?.kind === 'rent' && board[session.table.pending.tileIndex]?.id === tileId) {
+    throw new Error('请先完成该地块的当前租金结算，再办理过户。')
+  }
+  const seller = getPlayer(session, property.ownerId)
+  const buyer = getPlayer(session, newOwnerId)
+  if (!Number.isSafeInteger(price) || price < 0) throw new Error('交易金额须为大于或等于 0 的整数。')
+  if (tile.kind === 'street') {
+    const hasBuildings = board
+      .filter(candidate => candidate.kind === 'street' && candidate.group === tile.group)
+      .some(candidate => (session.table.properties[candidate.id]?.buildings ?? 0) > 0)
+    if (hasBuildings) throw new Error('同色组尚有房屋或酒店，请先售出建筑后再转让地产。')
+  }
+  const properties = { ...session.table.properties, [tileId]: { ...property, ownerId: newOwnerId } }
+  const payments: Payment[] = price > 0
+    ? [{ from: newOwnerId, to: property.ownerId, amount: price, note: `交易购买${tile.name}` }]
+    : []
+  const label = price > 0
+    ? `${seller.name}以 ¤ ${price.toLocaleString('zh-CN')} 将「${tile.name}」转给${buyer.name}`
+    : `${seller.name}将「${tile.name}」过户给${buyer.name}`
+  return commit(session, { ...session.table, properties }, label, payments)
+}
+
+export type PhysicalCardEffect =
+  | { kind: 'cash'; amount: number; note?: string }
+  | { kind: 'each-player'; amount: number; note?: string }
+  | { kind: 'keep-jail-card' }
+  | { kind: 'move'; targetIndex: number; collectGo: boolean; triggerEvents: boolean }
+  | { kind: 'jail' }
+  | { kind: 'none' }
+
+export function settlePhysicalCard(
+  session: TableSession,
+  rules: RulePack,
+  board: readonly BoardTile[],
+  decks: Decks,
+  effect: PhysicalCardEffect,
+  activeDecks?: Decks,
+): TableSession {
+  const pending = session.table.pending
+  if (!pending || pending.kind !== 'card') throw new Error('当前没有待处理的线下抽卡事件。')
+  const tile = getTile(board, pending.tileIndex)
+  const player = getPlayer(session, pending.playerId)
+  const baseTable: TableState = { ...session.table, pending: null }
+  const deckName = tile.kind === 'event' && tile.eventId === 'chance' ? '机会卡' : '公益福利卡'
+
+  if (effect.kind === 'none') {
+    return commit(session, baseTable, `${player.name}完成「${tile.name}」线下抽卡`)
+  }
+
+  if (effect.kind === 'jail') {
+    const jailIndex = board.findIndex(item => item.kind === 'event' && item.eventId === 'just-visiting')
+    if (jailIndex < 0) throw new Error('本棋盘缺少监狱格。')
+    const start = session.table.positions[pending.playerId]
+    const positions = { ...session.table.positions, [pending.playerId]: jailIndex }
+    return commit(
+      session,
+      { ...baseTable, positions, draws: [] },
+      `${player.name}${deckName}：直接前往监狱`,
+      [],
+      start !== jailIndex ? [{ kind: 'move', playerId: pending.playerId, path: [start, jailIndex] }] : [],
+    )
+  }
+
+  if (effect.kind === 'move') {
+    const target = getTile(board, effect.targetIndex)
+    const start = session.table.positions[pending.playerId]
+    const cleared: TableSession = { ...session, table: baseTable }
+    if (!effect.triggerEvents) {
+      const payments: Payment[] = []
+      const passesOrLandsGo = effect.collectGo && (effect.targetIndex === 0 || effect.targetIndex < start)
+      if (passesOrLandsGo) {
+        const goPay = paymentForEvent(pending.playerId, findBoardEvent(rules, 'go'))
+        if (goPay) payments.push(goPay)
+      }
+      return commit(
+        session,
+        { ...baseTable, positions: { ...session.table.positions, [pending.playerId]: effect.targetIndex }, draws: [] },
+        `${player.name}${deckName}：前往「${target.name}」`,
+        payments,
+        start !== effect.targetIndex ? [{ kind: 'move', playerId: pending.playerId, path: [start, effect.targetIndex] }] : [],
+      )
+    }
+    const distance = forwardDistance(start, effect.targetIndex, board.length)
+    return resolveMove(
+      cleared,
+      rules,
+      board,
+      pending.playerId,
+      effect.targetIndex,
+      effect.collectGo ? (distance || board.length) : undefined,
+      activeDecks,
+    )
+  }
+
+  if (effect.kind === 'keep-jail-card') {
+    const deck: DeckId = tile.kind === 'event' && tile.eventId === 'chance' ? 'chance' : 'community-chest'
+    const keepCard = decks[deck].find(card => card.effect.kind === 'keep')
+    if (!keepCard) throw new Error('当前规则包未定义出狱卡。')
+    const alreadyHeld = Object.values(session.table.heldCards)
+      .flat()
+      .some(card => card.deck === deck && card.cardId === keepCard.id)
+    if (alreadyHeld) throw new Error(`${deckName}的出狱卡已被其他玩家持有。`)
+    const heldCards = {
+      ...session.table.heldCards,
+      [pending.playerId]: [...(session.table.heldCards[pending.playerId] ?? []), { deck, cardId: keepCard.id }],
+    }
+    const deckQueues = {
+      ...session.table.deckQueues,
+      [deck]: session.table.deckQueues[deck].filter(id => id !== keepCard.id),
+    }
+    return commit(session, { ...baseTable, heldCards, deckQueues }, `${player.name}获得一张${deckName}出狱卡`)
+  }
+
+  if (!Number.isSafeInteger(effect.amount) || effect.amount === 0) {
+    throw new Error('请输入非零的整数金额。')
+  }
+  const absAmount = Math.abs(effect.amount)
+  const income = effect.amount > 0
+  const customNote = effect.note?.trim()
+  const note = customNote || `${deckName}${income ? '奖励' : '支出'}`
+
+  if (effect.kind === 'cash') {
+    const payment: Payment = {
+      from: income ? BANK : pending.playerId,
+      to: income ? pending.playerId : BANK,
+      amount: absAmount,
+      note,
+    }
+    return commit(session, baseTable, `${player.name}${deckName}：${income ? '领' : '付'} ¤ ${absAmount.toLocaleString('zh-CN')}`, [payment])
+  }
+
+  const others = session.players.filter(person => person.id !== pending.playerId)
+  if (!others.length) return commit(session, baseTable, `${player.name}完成「${tile.name}」线下抽卡`)
+  const payments: Payment[] = others.map(person => ({
+    from: income ? person.id : pending.playerId,
+    to: income ? pending.playerId : person.id,
+    amount: absAmount,
+    note: customNote || `${deckName}全员${income ? '收款' : '付款'}`,
+  }))
+  return commit(
+    session,
+    baseTable,
+    `${player.name}${deckName}：${income ? '向每人收取' : '向每人支付'} ¤ ${absAmount.toLocaleString('zh-CN')}`,
+    payments,
+  )
+}
+
+export function useJailCard(session: TableSession, playerId: string): TableSession {
+  const player = getPlayer(session, playerId)
+  const cards = session.table.heldCards[playerId] ?? []
+  if (!cards.length) throw new Error(`${player.name}目前没有出狱卡。`)
+  const [used, ...rest] = cards
+  const heldCards = { ...session.table.heldCards }
+  if (rest.length) heldCards[playerId] = rest
+  else delete heldCards[playerId]
+  const currentQueue = session.table.deckQueues[used.deck]
+  const deckQueues = currentQueue.length > 0 && !currentQueue.includes(used.cardId)
+    ? { ...session.table.deckQueues, [used.deck]: [...currentQueue, used.cardId] }
+    : session.table.deckQueues
+  return commit(session, { ...session.table, heldCards, deckQueues }, `${player.name}使用了一张出狱卡`)
 }
 
 export function undoLabel(session: TableSession): string | undefined {

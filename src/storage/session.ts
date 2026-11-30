@@ -267,3 +267,13 @@ export function saveSession(next: TableSession, expected: TableSession | null, s
     throw new Error('无法保存本次操作。请检查浏览器的本地存储空间后重试。')
   }
 }
+
+export function saveSyncedSession(next: TableSession, storageKey = SESSION_STORAGE_KEY): boolean {
+  if (!isTableSession(next, true)) return false
+  try {
+    globalThis.localStorage.setItem(storageKey, JSON.stringify({ version: SAVE_VERSION, session: next }))
+    return true
+  } catch {
+    return false
+  }
+}

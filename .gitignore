@@ -1,3 +1,8 @@
 node_modules/
 .DS_Store
-.env.local
+/dist/
+/.env
+/.env.*
+!/.env.example
+/.monopoly-lan-state.json
+/.monopoly-lan-state.json.*

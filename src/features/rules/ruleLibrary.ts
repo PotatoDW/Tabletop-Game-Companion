@@ -3,11 +3,12 @@ import { c1009Profile } from '../../data/boards/c1009-us-2017.ts'
 import type { RulePack } from '../../game/rules/rule-pack.ts'
 import type { Decks } from '../../game/table.ts'
 
-export type NumberField = 'startingBalance' | 'goReward' | 'incomeTax' | 'luxuryTax'
+export type NumberField = 'startingBalance' | 'goReward' | 'incomeTax' | 'luxuryTax' | 'jailReleaseFee'
+export type TileField = 'deedPrice' | 'streetBaseRent' | 'buildCost'
 export type RuleChange =
   | { field: NumberField; value: number }
-  | { field: 'deedPrice' | 'streetBaseRent'; value: number; tileId: string }
-type RuleCandidate = RuleChange & { photo: number; evidence: string }
+  | { field: TileField; value: number; tileId: string }
+export type RuleCandidate = RuleChange & { photo: number; evidence: string }
 
 export type SavedRulePack = {
   schema: 1
@@ -24,12 +25,37 @@ export type RulesProfile = { rules: RulePack; board: readonly BoardTile[]; decks
 const libraryKey = 'monopoly-companion.rule-library'
 const base = c1009Profile
 const eventFor = { goReward: 'go', incomeTax: 'income-tax', luxuryTax: 'luxury-tax' } as const
-const fieldNames = { startingBalance: '每人初始资金', goReward: '起点奖励', incomeTax: '所得税', luxuryTax: '奢侈税' } as const
+export const globalFieldOptions: readonly { field: NumberField; label: string }[] = [
+  { field: 'startingBalance', label: '每人初始资金' },
+  { field: 'goReward', label: '起点奖励' },
+  { field: 'incomeTax', label: '所得税' },
+  { field: 'luxuryTax', label: '奢侈税' },
+  { field: 'jailReleaseFee', label: '出狱保释金' },
+]
+export const tileFieldOptions: readonly { field: TileField; label: string; streetOnly: boolean }[] = [
+  { field: 'deedPrice', label: '地产售价', streetOnly: false },
+  { field: 'streetBaseRent', label: '街道基础租金', streetOnly: true },
+  { field: 'buildCost', label: '单栋建房费', streetOnly: true },
+]
+const fieldNames: Record<NumberField, string> = {
+  startingBalance: '每人初始资金',
+  goReward: '起点奖励',
+  incomeTax: '所得税',
+  luxuryTax: '奢侈税',
+  jailReleaseFee: '出狱保释金',
+}
+const tileFieldSuffix: Record<TileField, string> = {
+  deedPrice: '售价',
+  streetBaseRent: '基础租金',
+  buildCost: '建房费',
+}
 
 export const supportedDeeds = base.board.flatMap(tile => tile.kind === 'event'
-  ? [] : [{ id: tile.id, name: tile.name }])
+  ? [] : [{ id: tile.id, name: tile.name, kind: tile.kind }])
+export const supportedStreets = supportedDeeds.filter(tile => tile.kind === 'street')
+
 const maxMoney = 1_000_000
-const maxChanges = 12
+const maxChanges = 40
 
 function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
@@ -43,14 +69,20 @@ export function parseChange(item: unknown): RuleChange {
   if (!record(item) || typeof item.value !== 'number' || !Number.isSafeInteger(item.value)
     || item.value < 0 || item.value > maxMoney) throw new Error('金额须为 0 到 1,000,000 的整数。')
   const { field, value } = item
-  if (field === 'startingBalance' || field === 'goReward' || field === 'incomeTax' || field === 'luxuryTax') {
+  if (field === 'startingBalance' || field === 'goReward' || field === 'incomeTax'
+    || field === 'luxuryTax' || field === 'jailReleaseFee') {
     return { field, value }
   }
-  if (field !== 'deedPrice' && field !== 'streetBaseRent') throw new Error('这个规则字段暂未支持。')
-  const tile = base.board.find(tile => tile.id === item.tileId)
+  if (field !== 'deedPrice' && field !== 'streetBaseRent' && field !== 'buildCost') {
+    throw new Error('这个规则字段暂未支持。')
+  }
+  const tile = base.board.find(candidate => candidate.id === item.tileId)
   if (!tile || tile.kind === 'event') throw new Error('这处地产不在当前支持的棋盘上。')
-  if (field === 'streetBaseRent' && (tile.kind !== 'street' || value > tile.rents[1])) {
-    throw new Error('请核对街道基础租金。它应处于第一栋房的租金以内。')
+  if (field === 'streetBaseRent' && tile.kind !== 'street') {
+    throw new Error('只有普通街道支持修改基础租金。')
+  }
+  if (field === 'buildCost' && (tile.kind !== 'street' || value < 2)) {
+    throw new Error('普通街道的建房费须为至少 2 的整数。')
   }
   if (field === 'deedPrice' && value === 0) throw new Error('当前版本的地产售价须大于零。')
   return { field, value, tileId: tile.id }
@@ -58,14 +90,15 @@ export function parseChange(item: unknown): RuleChange {
 
 export function describeChange(change: RuleChange) {
   if ('tileId' in change) {
-    const tile = base.board.find(tile => tile.id === change.tileId)!
-    return {
-      label: tile.name + (change.field === 'deedPrice' ? '售价' : '基础租金'),
-      before: change.field === 'deedPrice' && tile.kind !== 'event' ? tile.price : tile.kind === 'street' ? tile.rents[0] : 0,
-    }
+    const tile = base.board.find(candidate => candidate.id === change.tileId)!
+    const before = change.field === 'deedPrice' && tile.kind !== 'event' ? tile.price
+      : change.field === 'streetBaseRent' && tile.kind === 'street' ? tile.rents[0]
+      : change.field === 'buildCost' && tile.kind === 'street' ? tile.buildCost : 0
+    return { label: tile.name + tileFieldSuffix[change.field], before }
   }
   const label = fieldNames[change.field]
   if (change.field === 'startingBalance') return { label, before: base.rules.setup.startingBalance }
+  if (change.field === 'jailReleaseFee') return { label, before: base.rules.jail.releaseFee }
   const eventId = eventFor[change.field]
   const source = base.rules.boardEvents.find(event => event.id === eventId)
   return { label, before: source?.effect.kind === 'bank-payment' ? source.effect.amount : 0 }
@@ -74,8 +107,9 @@ export function describeChange(change: RuleChange) {
 export function parseDraft(raw: unknown, photoCount: number) {
   if (!record(raw) || !Array.isArray(raw.changes) || !Array.isArray(raw.notes)) throw new Error('识别结果缺少规则草稿。')
   const edition = record(raw.edition) && typeof raw.edition.code === 'string' ? raw.edition.code.trim().slice(0, 36) : ''
+  const editionName = record(raw.edition) && typeof raw.edition.name === 'string' ? raw.edition.name.trim().slice(0, 40) : ''
   const editionEvidence = record(raw.edition) && typeof raw.edition.evidence === 'string' ? raw.edition.evidence.trim().slice(0, 160) : ''
-  const notes = raw.notes.filter((note): note is string => typeof note === 'string').slice(0, 8).map(note => note.slice(0, 200))
+  const notes = raw.notes.filter((note): note is string => typeof note === 'string').slice(0, 12).map(note => note.slice(0, 200))
   const candidates = new Map<string, RuleCandidate>()
   const conflicts = new Set<string>()
   for (const item of raw.changes.slice(0, maxChanges)) {
@@ -98,8 +132,10 @@ export function parseDraft(raw: unknown, photoCount: number) {
     notes.push(describeChange(candidates.get(id)!).label + '出现多个金额，请先核对照片。')
     candidates.delete(id)
   }
-  const changes = [...candidates.values()].filter(change => describeChange(change).before !== change.value)
-  return { edition, editionEvidence, changes, notes }
+  const all = [...candidates.values()]
+  const changes = all.filter(change => describeChange(change).before !== change.value)
+  const unchangedCount = all.length - changes.length
+  return { edition, editionName, editionEvidence, changes, unchangedCount, notes }
 }
 
 export function parseRulePack(value: unknown): SavedRulePack {
@@ -147,12 +183,23 @@ export function storeRulePack(pack: SavedRulePack) {
   return next
 }
 
+export function removeRulePack(id: string) {
+  const current = readLibrary()
+  const next = current.filter(item => item.id !== id)
+  localStorage.setItem(libraryKey, JSON.stringify(next))
+  return next
+}
+
 export function profileOf(pack?: SavedRulePack): RulesProfile {
   if (!pack) return base
   const values = new Map(pack.changes.map(change => [changeKey(change), change.value]))
   const rules: RulePack = {
-    ...base.rules, id: pack.id, revision: pack.revision, name: pack.name,
+    ...base.rules,
+    id: pack.id,
+    revision: pack.revision,
+    name: pack.name,
     setup: { ...base.rules.setup, startingBalance: values.get('startingBalance') ?? base.rules.setup.startingBalance },
+    jail: { ...base.rules.jail, releaseFee: values.get('jailReleaseFee') ?? base.rules.jail.releaseFee },
     boardEvents: base.rules.boardEvents.map(event => {
       if (event.effect.kind !== 'bank-payment') return event
       const field = Object.entries(eventFor).find(([, id]) => id === event.id)?.[0]
@@ -162,10 +209,19 @@ export function profileOf(pack?: SavedRulePack): RulesProfile {
   }
   const board: BoardTile[] = base.board.map(tile => {
     if (tile.kind === 'event') return tile
-    const price = values.get('deedPrice:' + tile.id) ?? tile.price
-    if (tile.kind !== 'street') return { ...tile, price }
+    const customPrice = values.get('deedPrice:' + tile.id)
+    const price = customPrice ?? tile.price
+    const mortgage = customPrice === undefined ? tile.mortgage : Math.max(1, Math.floor(price / 2))
+    if (tile.kind !== 'street') return { ...tile, price, mortgage }
     const baseRent = values.get('streetBaseRent:' + tile.id)
-    return { ...tile, price, rents: baseRent === undefined ? tile.rents : [baseRent, ...tile.rents.slice(1)] }
+    const buildCost = values.get('buildCost:' + tile.id) ?? tile.buildCost
+    return {
+      ...tile,
+      price,
+      mortgage,
+      buildCost,
+      rents: baseRent === undefined ? tile.rents : [baseRent, ...tile.rents.slice(1)],
+    }
   })
   return { rules, board, decks: base.decks }
 }

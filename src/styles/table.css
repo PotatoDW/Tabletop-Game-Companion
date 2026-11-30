@@ -1,146 +1,293 @@
-/* 游玩工作台围绕棋盘布置，玩家与银行都在棋盘外围。 */
-.table-app { min-height: 100dvh; background: #edf0e7; }
-.table-topbar { background: #fffef9; border-bottom: 1px solid #d3ddd0; }
+/* 现代 Bento 桌游指挥台三栏布局与玩家仪表盘。 */
+.table-app { min-height: 100dvh; background: #f1f5f9; }
+
+.table-topbar {
+  position: sticky; top: 0; z-index: 12;
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(14px);
+  border-bottom: 1px solid #e2e8f0;
+}
 .table-header-inner {
-  width: min(1490px, 100%); margin: 0 auto; min-height: 70px; display: flex; align-items: center;
-  justify-content: space-between; gap: 14px; padding: 10px clamp(12px, 3vw, 34px);
+  width: min(1540px, 100%); margin: 0 auto; min-height: 60px;
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; padding: 8px clamp(12px, 2.4vw, 28px);
 }
-.table-brand { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+.table-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .table-brand-mark {
-  display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px;
-  background: #194b3a; color: #ffe9ab; transform: rotate(-4deg);
+  flex: 0 0 38px; display: grid; place-items: center; width: 38px; height: 38px;
+  border-radius: 11px;
+  background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28);
 }
-.table-brand strong, .table-brand small { display: block; }
-.table-brand small { color: #587064; font-size: .72rem; margin-top: 3px; }
+.table-brand strong { display: block; font-size: .98rem; font-weight: 760; color: #0f172a; line-height: 1.2; }
+.brand-rule-pill {
+  display: inline-flex; align-items: center; gap: 5px; margin-top: 2px;
+  padding: 0; border: 0; background: transparent;
+  color: #64748b; font-size: .74rem; font-weight: 500;
+  max-width: clamp(110px, 18vw, 240px);
+}
+.brand-rule-pill span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brand-rule-pill:hover { color: #2563eb; }
+.brand-ai-dot { width: 6px; height: 6px; border-radius: 50%; background: #7c3aed; flex: 0 0 auto; }
+
 .table-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 7px; }
-.table-actions .button { min-height: 39px; font-size: .85rem; padding: 7px 10px; }
-.table-frame { width: min(1490px, 100%); margin: 0 auto; padding: 19px clamp(12px, 3vw, 34px) 24px; }
-.table-frame > .notice, .table-frame > .save-warning { max-width: 1160px; margin-inline: auto; }
-.table-intro { max-width: 1050px; margin-inline: auto; }
+.table-actions .button { min-height: 36px; font-size: .82rem; padding: 6px 11px; }
+
+.topbar-toggles {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 3px; border-radius: 10px; background: #f1f5f9; border: 1px solid #e2e8f0;
+}
+.toggle-chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  min-height: 28px; padding: 4px 9px; border: 0; border-radius: 7px;
+  background: transparent; color: #475569; font-size: .76rem; font-weight: 660;
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+.toggle-chip:hover { color: #0f172a; }
+.toggle-chip[aria-pressed="true"] {
+  background: #2563eb; color: #ffffff;
+  box-shadow: 0 1px 4px rgba(37, 99, 235, 0.3);
+}
+
+.table-frame { width: min(1540px, 100%); margin: 0 auto; padding: 16px clamp(12px, 2.4vw, 28px) 24px; }
+.table-frame > .notice, .table-frame > .save-warning { max-width: 1220px; margin-inline: auto; }
+.table-intro { max-width: 1120px; margin-inline: auto; }
+
+/* 宽敞三栏工作台：玩家仪表盘 | 核心棋盘 | 结算与银行 */
 .table-layout {
-  display: grid; grid-template-columns: minmax(135px, 190px) minmax(0, min(790px, max(590px, calc(100dvh - 175px)))) minmax(135px, 190px);
-  gap: clamp(9px, 1.3vw, 20px); justify-content: center; align-items: start;
+  display: grid;
+  grid-template-columns: minmax(252px, 290px) minmax(0, min(770px, max(580px, calc(100dvh - 115px)))) minmax(260px, 298px);
+  gap: clamp(12px, 1.5vw, 22px);
+  justify-content: center;
+  align-items: start;
 }
 .table-rail { min-width: 0; display: grid; gap: 11px; }
-.table-rail-title { margin: 2px 0; color: #3e5d4c; font-size: .75rem; font-weight: 760; letter-spacing: .13em; }
+.rail-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-inline: 2px; }
+.table-rail-title { margin: 0; color: #334155; font-size: .78rem; font-weight: 760; letter-spacing: .04em; }
+.rail-count { font-size: .72rem; color: #64748b; }
 .table-board-wrap { min-width: 0; }
-.table-player-list { display: grid; gap: 9px; }
+
+/* 玩家卡片：清晰层级 + 色组点阵 */
+.table-player-list { display: grid; gap: 10px; }
 .table-account {
-  position: relative; min-width: 0; display: grid; overflow: hidden; background: #fffef9;
-  border: 1px solid #cfdbce; border-radius: 13px; box-shadow: 0 2px 7px #1835230b;
+  position: relative; min-width: 0; display: grid; overflow: hidden;
+  background: #ffffff; border: 1px solid #e2e8f0; border-radius: 15px;
+  box-shadow: var(--shadow-xs);
+  transition: border-color 150ms ease, box-shadow 150ms ease, transform 140ms ease;
 }
-.table-account[data-active="true"] { border-color: #5f9472; box-shadow: inset 3px 0 #2a714e, 0 2px 8px #18352312; }
-.table-account[data-target="true"] { box-shadow: 0 0 0 3px #d68b44, 0 6px 18px #7c401938; background: #fff4dc; border-color: #d68b44; z-index: 2; }
-.account-detail, .account-link {
-  display: flex; width: 100%; border: 0; text-align: left; color: #203e31; background: transparent;
+.table-account:hover { border-color: #cbd5e1; box-shadow: var(--shadow-sm); }
+.table-account[data-active="true"] {
+  border-color: var(--player-accent, #2563eb);
+  box-shadow: inset 4px 0 0 var(--player-accent, #2563eb), 0 6px 20px rgba(37, 99, 235, 0.11);
 }
-.account-detail { flex-direction: column; padding: 11px 10px 8px; gap: 6px; min-width: 0; }
-.account-detail:hover { background: #f2f6ec; }
-.account-detail:focus-visible, .account-link:focus-visible { outline-offset: -3px; }
-.account-ident { display: flex; gap: 6px; align-items: center; width: 100%; min-width: 0; }
-.account-ident strong { min-width: 0; overflow-wrap: anywhere; font-size: .94rem; }
+.table-account[data-target="true"] {
+  box-shadow: 0 0 0 3px #2563eb, 0 10px 24px rgba(37, 99, 235, 0.22);
+  background: #eff6ff; border-color: #2563eb; z-index: 2; transform: scale(1.015);
+}
+.account-main {
+  display: grid; gap: 9px; padding: 12px 13px 10px; cursor: pointer;
+}
+.table-account[data-active="true"] .account-main { cursor: default; }
+.account-ident { display: flex; gap: 9px; align-items: center; min-width: 0; }
 .account-dot {
-  flex: 0 0 29px; width: 29px; height: 29px; display: grid; place-items: center;
-  border-radius: 50%; border: 1px solid #283a3080; color: #102921; font-size: .81rem; font-weight: 850;
+  flex: 0 0 30px; width: 30px; height: 30px; display: grid; place-items: center;
+  border-radius: 9px; color: #ffffff; font-size: .84rem; font-weight: 800;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.16);
 }
-.account-active { color: #275d45; background: #e4f0df; padding: 2px 4px; border-radius: 4px; font-size: .65rem; white-space: nowrap; margin-left: auto; }
-.account-money { font-size: clamp(1.03rem, 2vw, 1.36rem); font-weight: 810; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.account-meta { font-size: .73rem; color: #536c5c; overflow-wrap: anywhere; }
-.account-link {
-  align-items: center; gap: 5px; padding: 7px 9px; min-height: 33px; border-top: 1px solid #e3e9e0;
-  background: #f5f7ef; color: #2d624a; font-size: .73rem; font-weight: 740;
-  touch-action: none; user-select: none; cursor: grab;
+.account-title-group { min-width: 0; display: grid; gap: 1px; }
+.account-title-group strong { font-size: .95rem; font-weight: 740; color: #0f172a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-location {
+  display: inline-flex; align-items: center; gap: 3px;
+  font-size: .74rem; color: #64748b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.account-link:hover { background: #e7f0e1; }
+.account-active {
+  margin-left: auto; flex: 0 0 auto;
+  color: #1d4ed8; background: #dbeafe;
+  padding: 2px 7px; border-radius: 999px; font-size: .68rem; font-weight: 740; white-space: nowrap;
+}
+.account-balance-row {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+}
+.account-money {
+  font-size: 1.38rem; font-weight: 820; color: #0f172a;
+  font-variant-numeric: tabular-nums; letter-spacing: -.025em;
+}
+.account-worth { font-size: .74rem; color: #64748b; font-variant-numeric: tabular-nums; }
+.account-assets-strip {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
+}
+.account-deed-dots { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.deed-dot {
+  width: 9px; height: 9px; border-radius: 3px;
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.15);
+}
+.deed-dot[data-mortgaged="true"] { opacity: .35; outline: 1px dashed #64748b; outline-offset: 1px; }
+.account-deed-dots small { font-size: .72rem; color: #64748b; margin-left: 2px; }
+.account-jail-pill {
+  padding: 1px 6px; border-radius: 999px; background: #fef3c7; color: #92400e;
+  font-size: .68rem; font-weight: 700;
+}
+
+.account-footer {
+  display: grid; grid-template-columns: 1fr 1fr;
+  border-top: 1px solid #f1f5f9; background: #f8fafc;
+}
+.account-action-btn, .account-link {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  min-height: 34px; padding: 6px 8px; border: 0; background: transparent;
+  color: #475569; font-size: .76rem; font-weight: 640;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.account-action-btn { border-right: 1px solid #e2e8f0; }
+.account-action-btn:hover { background: #eff6ff; color: #2563eb; }
+.account-link { touch-action: none; user-select: none; cursor: grab; }
+.account-link:hover:not(:disabled) { background: #eff6ff; color: #2563eb; }
 .account-link:active { cursor: grabbing; }
-.bank-account { background: #fffaf0; border-color: #e2d7ba; }
-.bank-dot { color: #745320; background: #f6e3a7; border-color: #bfa669; }
-.bank-account .account-link { background: #f6eed6; color: #70511e; border-color: #e7dbb7; }
-.rail-tools { display: grid; gap: 7px; }
-.rail-tools .button { justify-content: flex-start; font-size: .83rem; padding-inline: 8px; }
-.rail-help { color: #526e60; font-size: .76rem; line-height: 1.65; }
-.transfer-arrow { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 15; filter: drop-shadow(0 2px 7px #3b1b1590); }
 
-.table-footer { max-width: 1160px; margin-inline: auto; }
+/* 中央银行卡 */
+.bank-account { background: #ffffff; border-color: #e2e8f0; }
+.bank-header { padding: 11px 12px 6px; }
+.bank-title-btn {
+  display: flex; align-items: center; gap: 9px; width: 100%; border: 0; padding: 0;
+  background: transparent; text-align: left; color: inherit;
+}
+.bank-title-btn strong { display: block; font-size: .92rem; color: #0f172a; }
+.bank-title-btn small { display: block; font-size: .73rem; color: #64748b; margin-top: 1px; }
+.bank-dot { background: #0f172a; color: #fbbf24; }
+.bank-quick-row { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; padding: 6px 12px 10px; }
+.bank-quick-row .button { min-height: 34px; font-size: .78rem; padding: 5px 8px; }
+.bank-account .account-link {
+  width: 100%; border-top: 1px solid #f1f5f9; background: #f8fafc;
+}
 
+.rail-tools { display: grid; gap: 8px; }
+.rail-tools .button { justify-content: flex-start; font-size: .82rem; padding-inline: 11px; }
+.transfer-arrow { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 15; filter: drop-shadow(0 3px 8px rgba(15, 23, 42, 0.25)); }
+
+.table-footer { max-width: 1480px; margin-inline: auto; }
+
+/* 侧滑抽屉 */
 .table-float {
   position: fixed; inset: 0 0 0 auto; height: 100dvh; max-height: none; margin: 0;
-  width: min(456px, calc(100vw - 14px)); max-width: none; padding: 19px 20px 30px;
-  border: 0; border-left: 1px solid #b6c8b6; background: #fffef8; color: var(--ink);
-  box-shadow: -17px 0 54px #182d2350; overflow: auto;
+  width: min(490px, calc(100vw - 14px)); max-width: none; padding: 0 22px 32px;
+  border: 0; border-left: 1px solid #e2e8f0; background: #ffffff; color: var(--ink);
+  box-shadow: -20px 0 60px rgba(15, 23, 42, 0.16); overflow: auto;
+  animation: drawer-in 200ms cubic-bezier(.22, .85, .36, 1);
 }
-.table-float::backdrop { background: #10241c45; }
-.float-heading { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; padding-bottom: 13px; border-bottom: 1px solid #dce6d7; margin-bottom: 14px; }
-.float-heading h2 { font-size: 1.5rem; }
+.table-float::backdrop { background: rgba(15, 23, 42, 0.38); backdrop-filter: blur(4px); }
+.float-heading {
+  position: sticky; top: 0; z-index: 3;
+  display: flex; justify-content: space-between; gap: 10px; align-items: flex-start;
+  padding: 18px 0 13px; margin-bottom: 14px;
+  background: rgba(255, 255, 255, 0.94); backdrop-filter: blur(8px);
+  border-bottom: 1px solid #e2e8f0;
+}
+.float-heading h2 { font-size: 1.38rem; }
 .float-close {
-  width: 40px; height: 40px; display: grid; place-items: center; flex: 0 0 40px;
-  font-size: 1.7rem; line-height: 1; border: 1px solid #d7e3d6; border-radius: 10px; background: #f2f6ee; color: #214c38;
+  width: 36px; height: 36px; display: grid; place-items: center; flex: 0 0 36px;
+  font-size: 1.45rem; line-height: 1; border: 1px solid #e2e8f0; border-radius: 9px;
+  background: #f8fafc; color: #475569;
+  transition: background-color 140ms ease, color 140ms ease;
 }
-.float-close:hover { background: #e8f0e4; }
-.float-body { display: grid; gap: 12px; }
-.float-body > p { line-height: 1.65; }
-.float-body .rule-list { margin-block: 0 5px; }
-.float-body .form-actions { gap: 7px; }
+.float-close:hover { background: #e2e8f0; color: #0f172a; }
+.float-body { display: grid; gap: 13px; }
+.float-body > p { line-height: 1.6; font-size: .88rem; }
 .float-actions { display: grid; gap: 8px; }
 .float-actions .button { justify-content: space-between; text-align: left; }
-.float-player-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.float-player-card { min-width: 0; display: grid; gap: 4px; padding: 9px; border: 1px solid #dce6d8; border-radius: 10px; background: #f4f8ed; overflow-wrap: anywhere; }
-.float-player-card small { color: #456455; font-size: .75rem; }
-.float-quote { padding: 12px; border-radius: 10px; background: #f6efd9; color: #66491b; }
+.float-player-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+.float-player-card {
+  min-width: 0; display: grid; gap: 3px; padding: 11px 12px;
+  border: 1px solid #e2e8f0; border-radius: 12px; background: #f8fafc; overflow-wrap: anywhere;
+}
+.float-player-card small { color: #64748b; font-size: .74rem; }
+.float-player-balance { font-size: 1.15rem; color: #2563eb; font-variant-numeric: tabular-nums; }
+.float-quote { padding: 12px 13px; border: 1px solid #fde68a; border-radius: 12px; background: #fffbeb; color: #92400e; font-size: .88rem; line-height: 1.55; }
 .float-properties { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.float-properties button { width: 100%; }
-@media (max-width: 1000px) {
-  .table-layout { grid-template-columns: 138px minmax(0, min(790px, max(590px, calc(100dvh - 175px)))) 138px; }
-  .account-active { display: none; }
-}
-@media (max-width: 820px) {
-  .table-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .table-board-wrap { grid-row: 1; }
-  .table-rail { width: 100%; }
-  .table-player-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); }
-  .table-rail-tools { display: grid; grid-template-columns: minmax(140px, .8fr) 1fr; }
-  .table-rail-tools .table-rail-title, .table-rail-tools .rail-help { grid-column: 1/-1; }
-  .table-rail-tools .rail-tools { align-self: start; }
-}
-@media (max-width: 540px) {
-  .table-header-inner { align-items: flex-start; padding: 9px 10px; }
-  .table-brand-mark { width: 34px; height: 34px; }
-  .table-brand strong { font-size: .86rem; }
-  .table-brand small { font-size: .65rem; }
-  .table-actions .button { padding-inline: 6px; font-size: .74rem; min-height: 34px; }
-  .table-actions .button svg, .table-actions .status-pill { display: none; }
-  .table-frame { padding: 9px 8px 12px; }
-  .table-float { inset: auto 0 0; width: 100%; height: auto; max-height: 90dvh; border-left: none; border-top: 1px solid #a9bcae; border-radius: 16px 16px 0 0; }
-}
-.rules-in-float .content-grid { grid-template-columns: minmax(0, 1fr); margin-top: 0; gap: 9px; }
-.rules-in-float .panel { padding: 12px; }
+.float-properties button { width: 100%; justify-content: space-between; }
+.float-properties small { color: #64748b; font-weight: 500; }
+.property-btn-name { display: inline-flex; align-items: center; gap: 8px; }
+.property-swatch { width: 10px; height: 10px; border-radius: 3px; flex: 0 0 auto; }
 
-/* 一次实际入账对应一支付款箭头与两端余额变化。 */
+.tile-color-banner { height: 8px; border-radius: 999px; margin-bottom: -4px; }
+.rent-schedule {
+  padding: 12px 13px; border: 1px solid #e2e8f0; border-radius: 12px; background: #f8fafc;
+}
+.rent-schedule .eyebrow { margin-bottom: 6px; }
+.rent-schedule .rule-list { margin: 0; }
+.tile-action-card, .mortgage-box {
+  display: grid; gap: 8px; padding: 13px; border-radius: 12px;
+  border: 1px solid #e2e8f0; background: #f8fafc;
+}
+.mortgage-box { border-color: #fde68a; background: #fffbeb; }
+.tile-action-card .button, .mortgage-box .button { justify-self: start; }
+
+@keyframes drawer-in {
+  from { opacity: .6; transform: translateX(24px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+/* 响应式断点 */
+@media (max-width: 1240px) {
+  .table-layout {
+    grid-template-columns: minmax(215px, 248px) minmax(0, min(740px, max(540px, calc(100dvh - 115px)))) minmax(220px, 252px);
+  }
+}
+@media (max-width: 1060px) {
+  .table-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .table-board-wrap { grid-column: 1 / -1; grid-row: 1; }
+  .table-rail-players { grid-row: 2; }
+  .table-rail-tools { grid-row: 2; }
+}
+@media (max-width: 720px) {
+  .table-layout { grid-template-columns: minmax(0, 1fr); }
+  .table-rail-players { grid-row: 2; }
+  .table-rail-tools { grid-row: 3; }
+  .table-player-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
+}
+@media (max-width: 560px) {
+  .table-header-inner { padding: 8px 10px; gap: 8px; }
+  .table-actions .button { padding-inline: 8px; font-size: .75rem; min-height: 32px; }
+  .table-frame { padding: 10px 8px 16px; }
+  .table-float {
+    inset: auto 0 0; width: 100%; height: auto; max-height: 90dvh;
+    border-left: none; border-top: 1px solid #cbd5e1; border-radius: 18px 18px 0 0;
+    animation: sheet-in 200ms cubic-bezier(.22, .85, .36, 1);
+  }
+}
+@keyframes sheet-in { from { opacity: .7; transform: translateY(24px); } to { opacity: 1; transform: translateY(0); } }
+.rules-in-float .content-grid { grid-template-columns: minmax(0, 1fr); margin-top: 0; gap: 12px; }
+.rules-in-float .panel { padding: 14px; box-shadow: none; }
+
+/* 付款动效箭头 */
 .settlement-overlay { position: fixed; inset: 0; z-index: 17; pointer-events: none; }
 .settlement-svg { width: 100%; height: 100%; overflow: visible; }
-.settlement-shadow { stroke: #262b1d9e; stroke-width: 10; stroke-linecap: round; fill: none; }
-.settlement-line { fill: none; stroke: #f5bc52; stroke-width: 6; stroke-linecap: round; stroke-dasharray: 1; animation: settlement-draw .56s ease-out both; }
+.settlement-shadow { stroke: rgba(15, 23, 42, 0.25); stroke-width: 9; stroke-linecap: round; fill: none; }
+.settlement-line { fill: none; stroke: #2563eb; stroke-width: 5; stroke-linecap: round; stroke-dasharray: 1; animation: settlement-draw .56s ease-out both; }
 .settlement-label, .settlement-receipt {
   display: grid; gap: 3px; align-items: center; justify-items: center; text-align: center;
-  border-radius: 12px; border: 1px solid #f8da8b; background: #173e30; color: #fff9de;
-  padding: 8px 14px; box-shadow: 0 5px 18px #202c2470; max-width: min(360px, 85vw);
+  border-radius: 13px; border: 1px solid rgba(56, 189, 248, 0.45);
+  background: #0f172a; color: #f8fafc;
+  padding: 9px 15px; box-shadow: 0 12px 32px rgba(15, 23, 42, 0.35); max-width: min(360px, 85vw);
 }
 .settlement-label { position: absolute; transform: translate(-50%, -50%); animation: settlement-pop .2s .14s both; }
-.settlement-label strong, .settlement-receipt strong { color: #ffe094; font-size: 1.16rem; }
-.settlement-label small, .settlement-receipt span { font-size: .76rem; overflow-wrap: anywhere; }
-.settlement-receipt { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 17; pointer-events: none; }
-.settlement-receipt span { display: inline-flex; align-items: center; gap: 5px; }
-.account-delta { margin-left: 6px; display: inline-block; font-size: .68em; font-weight: 800; animation: balance-pulse .68s ease-out; }
-.table-context { font-size: .82rem; color: #365846; line-height: 1.58; }
-.table-context strong { color: #234c39; }
-.table-pending-button { background: #f8e7ad; border-color: #d7ba6c; color: #513e18; }
-@keyframes settlement-draw { from { stroke-dashoffset: 1; opacity: .3; } to { stroke-dashoffset: 0; opacity: 1; } }
-@keyframes settlement-pop { from { opacity: 0; } to { opacity: 1; } }
-@keyframes balance-pulse { from { transform: translateY(5px); opacity: .4; } to { transform: translateY(0); opacity: 1; } }
-@media (prefers-reduced-motion: reduce) {
-  .settlement-line, .settlement-label, .account-delta { animation: none; }
+.settlement-label strong, .settlement-receipt strong { color: #38bdf8; font-size: 1.18rem; font-variant-numeric: tabular-nums; }
+.settlement-label small, .settlement-receipt span { font-size: .75rem; color: #94a3b8; overflow-wrap: anywhere; }
+.settlement-label span { font-size: .86rem; font-weight: 700; color: #ffffff; overflow-wrap: anywhere; }
+.settlement-receipt { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 17; pointer-events: none; }
+.settlement-receipt span { display: inline-flex; align-items: center; gap: 5px; color: #ffffff; }
+.settlement-receipt small { color: #94a3b8; font-size: .75rem; }
+.account-delta { margin-left: 6px; display: inline-block; font-size: .68em; font-weight: 800; animation: balance-pulse .65s ease-out; }
+.table-pending-button {
+  background: #fef3c7; border-color: #f59e0b; color: #92400e;
+  justify-content: space-between; text-align: left; font-weight: 700;
 }
+.table-pending-button:hover:not(:disabled) { background: #fde68a; }
 .rent-input-method { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
-.settlement-label span { font-size: .86rem; font-weight: 700; overflow-wrap: anywhere; }
-.settlement-receipt small { color: #e8edce; font-size: .77rem; }
+@keyframes settlement-draw { from { stroke-dashoffset: 1; opacity: .3; } to { stroke-dashoffset: 0; opacity: 1; } }
+@keyframes settlement-pop { from { opacity: 0; } to { opacity: 1; } }
+@keyframes balance-pulse { from { transform: translateY(4px); opacity: .4; } to { transform: translateY(0); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .settlement-line, .settlement-label, .account-delta, .table-float, .notice-dismissible { animation: none; }
+}
