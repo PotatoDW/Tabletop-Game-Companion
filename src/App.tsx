@@ -28,7 +28,8 @@ import { CardDecks } from './features/table/CardDecks.tsx'
 import { SettlementArrow } from './features/table/SettlementArrow.tsx'
 import { canReplay, recentAction, useTurnPlayback } from './features/table/turnPlayback.ts'
 import { RecentAction } from './features/table/RecentAction.tsx'
-import { createDemoSession, DEMO_STORAGE_KEY } from './features/demo/demoSession.ts'
+import { createDemoSession, DEMO_STORAGE_KEY, prepareDemoScenario, type DemoScenarioId } from './features/demo/demoSession.ts'
+import { DemoScenarios } from './features/demo/DemoScenarios.tsx'
 import { pendingPrompt } from './features/table/actionPrompts.ts'
 import { ProjectionSettlement } from './features/table/ProjectionSettlement.tsx'
 import { LanInvitePanel } from './features/lan/LanInviteModal.tsx'
@@ -139,7 +140,8 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
   )
   const profile = useMemo(() => resolveProfile(library, activeId, activeRevision), [library, activeId, activeRevision])
   const { rules, board, decks } = profile ?? c1009Profile
-  const setupRules = profileOf(library.find(item => item.id === selectedPack)).rules
+  const setupProfile = useMemo(() => profileOf(library.find(item => item.id === selectedPack)), [library, selectedPack])
+  const setupRules = setupProfile.rules
   const loadError = initial.error || (!profile ? '这局使用的规则包缺失。请打开规则库，导入当时导出的 JSON。' : '')
   const [panel, setPanel] = useState<Panel | null>(initial.session?.table.pending ? { kind: 'landing' } : null)
   const [panelError, setPanelError] = useState('')
@@ -150,6 +152,7 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
   const [previewStep, setPreviewStep] = useState<number | null>(null)
   const playback = useTurnPlayback(decks)
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null)
+  const [activeDemoScenario, setActiveDemoScenario] = useState<DemoScenarioId | null>(null)
 
   const fastMode = demo ? false : prefs.fastMode
   const physicalDecks = demo ? false : prefs.physicalDecks
@@ -307,6 +310,7 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
       saveSession(next, session, storageKey)
     }
     setSession(next)
+    if (demo) setActiveDemoScenario(null)
     if (!fastMode && !isMobileView && session?.id === next.id) playback.begin(session, next, automatic)
     else playback.clear()
     pushLanState(next, forceLan)
@@ -362,16 +366,40 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
     <SetupForm key={setupRules.id} rules={setupRules} onStart={start} />
   </>
 
-  function resetDemo() {
+  function showDemoSession(next: TableSession, scenario: DemoScenarioId | null) {
+    if (stale || JSON.stringify(loadSession(DEMO_STORAGE_KEY)) !== JSON.stringify(session)) {
+      throw new Error('演示已在其他页面更新，请刷新后重试。')
+    }
+    if (!saveSyncedSession(next, DEMO_STORAGE_KEY)) throw new Error('无法保存当前演示。')
+    setSession(next)
+    playback.clear()
+    setSelectedPack(next.rulePack.id)
+    setActiveDemoScenario(scenario)
+    setAutoOpenPending(false)
+    setPreviewStep(null)
+    setConfirmation(null)
+    setMoveError('')
+    setNotice('')
+    openPanel(null)
+  }
+
+  function resetDemo(packId = selectedPack) {
     try {
-      const next = createDemoSession()
-      commit(next)
-      setAutoOpenPending(false)
-      setMoveError('')
-      setNotice('')
-      openPanel(null)
+      const selectedProfile = profileOf(library.find(pack => pack.id === packId))
+      showDemoSession(createDemoSession(selectedProfile), null)
     } catch (error) {
       setMoveError(error instanceof Error ? error.message : '无法重置演示。')
+    }
+  }
+
+  function playDemoScenario(id: DemoScenarioId) {
+    if (playback.running) return
+    try {
+      const { before, after } = prepareDemoScenario(setupProfile, id)
+      showDemoSession(after, id)
+      playback.beginSequence(before, after, setupProfile.decks)
+    } catch (error) {
+      setMoveError(error instanceof Error ? error.message : '无法播放当前演示。')
     }
   }
 
@@ -667,15 +695,15 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
   }
 
   const shownPositions = playback.positions ?? session?.table.positions ?? {}
-  const recent = session ? recentAction(session, decks, playback.replaying ? undefined : playback.operationId) : undefined
+  const shownProperties = playback.properties ?? session?.table.properties ?? {}
+  const recent = session
+    ? activeDemoScenario && playback.running && !playback.replaying
+      ? { title: '正在演示规则', details: [] }
+      : recentAction(session, decks, playback.replaying ? undefined : playback.operationId)
+    : undefined
   const playbackPhase = playback.phase === 'move' ? '棋子移动中'
     : playback.shownCard ? '展示卡牌'
     : pendingText ?? (mover ? `等待 ${mover.name} 走棋` : '等待走棋')
-  const demoPositions = playback.running ? session?.operations[0]?.before.table.positions : session?.table.positions
-  const demoTile = demoPositions ? board[demoPositions['player-2']] : undefined
-  const demoHint = demoTile?.id === 'boardwalk' ? '演示第 1 步：点击中央步进「4」或把玩家乙拖到波罗的海大道，观看经过起点领 200 与自动付租 4。'
-    : demoTile?.id === 'baltic' ? '演示第 2 步：点击中央步进「4」或把玩家乙拖到前方的机会格，观看抽牌并自动发 50 股息。'
-    : '演示已完成，可自由试玩或点顶栏「重置演示」回到开场。'
   const settlementPanel = <ProjectionSettlement payment={playback.payment} arrived={!!playback.posted} phase={playbackPhase} />
   const positionNames = Object.fromEntries(Object.entries(shownPositions).map(([id, index]) => [id, board[index]?.name ?? '起点']))
 
@@ -738,7 +766,7 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
           <Icon name="rules" size={15} /> 规则
         </button>
         {demo ? <>
-          {session && <button type="button" className="button button-secondary" onClick={resetDemo}>重置演示</button>}
+          <button type="button" className="button button-secondary" disabled={playback.running} onClick={() => resetDemo()}>重置演示</button>
           <button type="button" className="button button-primary" onClick={() => switchMode(false)}>返回正式对局</button>
         </> : <button type="button" className="button button-secondary" onClick={() => switchMode(true)}>
           <Icon name="play" size={14} /> 演示
@@ -761,7 +789,9 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
       {loadError && <p role="alert" className="save-warning">{loadError}</p>}
       {stale && <div className="save-warning" role="alert">此对局已在其他标签页更新。<button type="button" className="text-button" onClick={() => window.location.reload()}>刷新并读取最新存档</button></div>}
 
-      {session && mover ? <div className="table-layout">
+      {session && mover ? <div className={demo ? 'table-layout table-layout-demo' : 'table-layout'}>
+        {demo && <DemoScenarios profile={setupProfile} packs={library} activeScenario={activeDemoScenario}
+          playing={playback.running} onSelectPack={resetDemo} onPlay={playDemoScenario} />}
         <aside className="table-rail table-rail-players" aria-label="玩家仪表盘">
           <div className="rail-header">
             <p className="table-rail-title">玩家仪表盘</p>
@@ -770,7 +800,7 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
           <PlayerCards
             players={session.players}
             board={board}
-            properties={session.table.properties}
+            properties={shownProperties}
             heldCards={session.table.heldCards}
             namesOfPositions={positionNames}
             activeId={mover.id}
@@ -791,7 +821,7 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
             board={board}
             players={session.players}
             positions={shownPositions}
-            properties={session.table.properties}
+            properties={shownProperties}
             activePlayerId={mover.id}
             previewIndex={previewIndex}
             onTile={index => openPanel({ kind: 'tile', index })}
@@ -866,7 +896,6 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
             <span className="status-pill" data-active={lanConnected && !stale}><span />{stale ? '需刷新' : lanConnected ? `已同步 · ${Math.max(1, connectedClients)} 台` : '本机存档'}</span>
           </div>
           <div className="table-projection-desktop">{settlementPanel}</div>
-          {demo && <p className="demo-instruction">{demoHint}</p>}
           {pending && !playback.running && <button type="button" className="button table-pending-button" onClick={() => {
             setAutoOpenPending(false)
             openPanel({ kind: 'landing' })

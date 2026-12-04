@@ -8,11 +8,14 @@ export const PAYMENT_ARRIVAL_MS = 560
 const PAYMENT_DURATION_MS = 2600
 const CARD_CLOSE_MS = 380
 
-type Step =
+type Properties = TableSession['table']['properties']
+
+type Step = (
   | { kind: 'move'; playerId: string; path: readonly number[]; duration: number }
   | { kind: 'payment'; settlement: Settlement; duration: number }
   | { kind: 'card'; draw: DrawnCard; duration: number }
   | { kind: 'card-close'; duration: number }
+) & { propertiesAfter?: Properties }
 
 type Run = {
   operationId: string
@@ -20,6 +23,7 @@ type Run = {
   index: number
   replaying: boolean
   initialPositions: TableSession['table']['positions']
+  initialProperties?: Properties
   postedId?: string
 }
 
@@ -67,6 +71,33 @@ export function canReplay(session: TableSession) {
   return !!(latest?.presentation?.length || latest?.entryIds.length)
 }
 
+function operationSteps(operation: TableOperation, next: TableSession, decks: Decks, automatic: boolean): Step[] {
+  const source = operation.presentation?.length ? operation.presentation
+    : [...operation.entryIds].reverse().map(entryId => ({ kind: 'payment' as const, entryId }))
+  const steps: Step[] = []
+  for (const step of source) {
+    if (step.kind === 'move' && step.path.length >= 2) {
+      const duration = Math.max(850, Math.min(1520, 450 + 135 * (step.path.length - 1)))
+      steps.push({ ...step, duration })
+    } else if (step.kind === 'payment') {
+      const entry = next.entries.find(candidate => candidate.id === step.entryId)
+      if (entry && !entry.undoneAt) steps.push({
+        kind: 'payment', duration: PAYMENT_DURATION_MS,
+        settlement: { entry, fromName: accountName(next, entry.from), toName: accountName(next, entry.to), automatic },
+      })
+    } else if (step.kind === 'card') {
+      const card = cardOf(decks, step.draw)
+      if (card) steps.push({ ...step, duration: Math.min(3400, Math.max(2000, 1200 + card.description.length * 45)) })
+    }
+  }
+  if (steps.some(step => step.kind === 'card')) steps.push({ kind: 'card-close', duration: CARD_CLOSE_MS })
+  return steps
+}
+
+function isAutomatic(operation: TableOperation) {
+  return operation.presentation?.some(step => step.kind === 'move' || step.kind === 'card') ?? false
+}
+
 export function useTurnPlayback(decks: Decks) {
   const [run, setRun] = useState<Run | null>(null)
   const current = run?.steps[run.index]
@@ -93,25 +124,7 @@ export function useTurnPlayback(decks: Decks) {
   }, [current, operationId, index])
 
   function playOperation(operation: TableOperation, next: TableSession, automatic: boolean, replaying: boolean) {
-    const source = operation.presentation?.length ? operation.presentation
-      : [...operation.entryIds].reverse().map(entryId => ({ kind: 'payment' as const, entryId }))
-    const steps: Step[] = []
-    for (const step of source) {
-      if (step.kind === 'move' && step.path.length >= 2) {
-        const duration = Math.max(850, Math.min(1520, 450 + 135 * (step.path.length - 1)))
-        steps.push({ ...step, duration })
-      } else if (step.kind === 'payment') {
-        const entry = next.entries.find(candidate => candidate.id === step.entryId)
-        if (entry && !entry.undoneAt) steps.push({
-          kind: 'payment', duration: PAYMENT_DURATION_MS,
-          settlement: { entry, fromName: accountName(next, entry.from), toName: accountName(next, entry.to), automatic },
-        })
-      } else if (step.kind === 'card') {
-        const card = cardOf(decks, step.draw)
-        if (card) steps.push({ ...step, duration: Math.min(3400, Math.max(2000, 1200 + card.description.length * 45)) })
-      }
-    }
-    if (steps.some(step => step.kind === 'card')) steps.push({ kind: 'card-close', duration: CARD_CLOSE_MS })
+    const steps = operationSteps(operation, next, decks, automatic)
     if (!steps.length) return
     setRun({ operationId: operation.id, steps, index: 0, replaying, initialPositions: operation.before.table.positions })
   }
@@ -122,32 +135,65 @@ export function useTurnPlayback(decks: Decks) {
     playOperation(operation, next, automatic, false)
   }
 
+  function beginSequence(before: TableSession, next: TableSession, scenarioDecks: Decks) {
+    const count = next.operations.length - before.operations.length
+    if (before.id !== next.id || count <= 0) return
+    const operations = next.operations.slice(0, count).reverse()
+    const steps: Step[] = []
+    let initialProperties = before.table.properties
+    let previousProperties = initialProperties
+    for (const [index, operation] of operations.entries()) {
+      steps.push(...operationSteps(operation, next, scenarioDecks, isAutomatic(operation)))
+      const propertiesAfter = operations[index + 1]?.before.table.properties ?? next.table.properties
+      if (propertiesAfter === previousProperties) continue
+      const lastStep = steps[steps.length - 1]
+      if (lastStep) lastStep.propertiesAfter = propertiesAfter
+      else initialProperties = propertiesAfter
+      previousProperties = propertiesAfter
+    }
+    if (!steps.length) return
+    setRun({
+      operationId: next.operations[0].id,
+      steps,
+      index: 0,
+      replaying: false,
+      initialPositions: before.table.positions,
+      initialProperties,
+    })
+  }
+
   function replay(session: TableSession) {
     if (run || !canReplay(session)) return
     const operation = session.operations[0]
-    const automatic = operation.presentation?.some(step => step.kind === 'move' || step.kind === 'card') ?? false
     // 重播仅使用已保存的步骤，不调用任何对局或存档操作。
-    playOperation(operation, session, automatic, true)
+    playOperation(operation, session, isAutomatic(operation), true)
   }
 
+  const posted = current?.kind === 'payment' && current.settlement.entry.id === run?.postedId ? current.settlement.entry : undefined
   const previousSteps = run?.steps.slice(0, run.index) ?? []
   const positions = run ? { ...run.initialPositions } : undefined
+  let properties = run?.initialProperties
   if (positions) for (const step of previousSteps) {
     if (step.kind === 'move') positions[step.playerId] = step.path[step.path.length - 1]
+    if (step.propertiesAfter) properties = step.propertiesAfter
   }
+  if (posted && current?.propertiesAfter) properties = current.propertiesAfter
 
-  const shownCard = current?.kind === 'card' ? current.draw
-    : [...previousSteps].reverse().find((step): step is Extract<Step, { kind: 'card' }> => step.kind === 'card')?.draw
+  const cardStep = current?.kind === 'card' ? current
+    : [...previousSteps].reverse().find(step => step.kind === 'card' || step.kind === 'card-close')
+  const shownCard = cardStep?.kind === 'card' ? cardStep.draw : undefined
   const remaining = run?.steps.slice(run.index) ?? []
 
   return {
     begin,
+    beginSequence,
     replay,
     replaying: run?.replaying ?? false,
     clear: () => setRun(null),
     running: !!run,
     operationId,
     positions,
+    properties,
     walk: current?.kind === 'move' ? {
       id: `${operationId}-${index}`, playerId: current.playerId, path: current.path, durationMs: current.duration - 155,
     } : undefined,
@@ -155,7 +201,7 @@ export function useTurnPlayback(decks: Decks) {
     closingCard: current?.kind === 'card-close',
     payment: current?.kind === 'payment' ? current.settlement : undefined,
     phase: current?.kind,
-    posted: current?.kind === 'payment' && current.settlement.entry.id === run?.postedId ? current.settlement.entry : undefined,
+    posted,
     displayedBalance(playerId: string, actual: number) {
       // 用已保存的最终余额逆推尚未播放的款项。箭头到达时两端同时更新。
       return remaining.reduceRight((balance, step) => {
