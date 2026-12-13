@@ -1,9 +1,16 @@
+// Core table engine for the physical-board companion. The engine never rolls
+// dice and never picks a random card by itself: real dice, cards and auctions
+// happen on the table, and the operator records the outcome here. A TableSession
+// is a ledger Session plus board state, and every mutation is committed as one
+// undoable operation that snapshots players and table first.
 import type { BoardTile } from '../data/boards/c1009-board.ts'
 import type { CardDefinition, DeckId } from '../data/boards/c1009-cards.ts'
 import { findBoardEvent, quoteUtilityRent } from './game.ts'
 import { applyPayment, BANK, undoPayment, type Payment, type Session } from './ledger.ts'
 import type { RulePack } from './rules/rule-pack.ts'
 
+// A landing that still needs a decision. It lives in table.pending until
+// settleLanding is called, so the engine can be closed mid-event.
 export type Landing = {
   kind: 'purchase' | 'rent' | 'tax' | 'card' | 'jail' | 'card-payment'
   playerId: string
@@ -28,6 +35,9 @@ export type LandingQuote = {
 
 export type Decks = Readonly<Record<DeckId, readonly CardDefinition[]>>
 export type DrawnCard = { id: string; deck: DeckId; cardId: string; playerId: string }
+// PresentationStep lists the ordered steps for replaying an action: token paths,
+// then payment highlights, then drawn cards. Payments reference ledger entry ids
+// instead of copying amounts, so the UI always shows the recorded transaction.
 export type PresentationStep =
   | { kind: 'move'; playerId: string; path: number[] }
   | { kind: 'payment'; entryId: string }
@@ -45,6 +55,9 @@ export type TableState = {
   activePlayerId: string
   pending: Landing | null
 } & TableDeckState
+// TableOperation is one undoable unit. `before` snapshots players and table for
+// rollback; `entryIds` names the entries this operation created so undo stamps
+// exactly those. Presentation steps are replay-only and never affect state.
 export type TableOperation = {
   id: string
   label: string
@@ -58,6 +71,8 @@ export function freshDeckState(): TableDeckState {
   return { deckQueues: { chance: [], 'community-chest': [] }, draws: [], heldCards: {} }
 }
 
+// Promote a ledger session to a table session: every player starts on tile 0
+// and the first player is active.
 export function addTable(session: Session): TableSession {
   if (!session.players.length) throw new Error('请先添加玩家。')
   return {
@@ -95,6 +110,10 @@ function requireClearLanding(session: TableSession) {
   if (session.table.pending) throw new Error('请先处理当前落地事件。')
 }
 
+// The single mutation funnel. Payments are applied through the ledger in order,
+// then the resulting table is stored together with a snapshot of the previous
+// players and table. Undo therefore restores balances directly instead of
+// replaying or reversing individual entries.
 // 一次棋盘操作可以同时更新位置、地产和多笔付款，撤销时也一并恢复。
 function commit(
   session: TableSession,
@@ -192,6 +211,9 @@ function resolveMove(
   const presentation: PresentationDraft[] = []
   let projected: Session = session
 
+  // Apply a batch through a projected session so later payments in the same move
+  // can spend money earned earlier in the batch. Returns false for unaffordable
+  // optional fees; callers decide whether that is fatal.
   function queue(items: readonly Payment[]) {
     if (!canCoverPayments(projected.players, items)) return false
     // 用已有付款规则验证整个批次，失败时不会提交其中任何一笔。
@@ -213,6 +235,9 @@ function resolveMove(
     table.pending = { kind: 'jail', playerId, tileIndex }
   }
 
+  // Walk the token to a destination. 'forward'/'backward' routes step square by
+  // square and settle 'land-or-pass' events on the way, while 'direct' jumps
+  // without touching the path. The destination is settled last.
   function follow(
     target: number,
     collectPassing: boolean,
@@ -250,6 +275,9 @@ function resolveMove(
     settleAt(target, collectOnGo, rentMultiplier, dice)
   }
 
+  // Settle the destination square: events first, then unowned, own, mortgaged and
+  // rent cases. Rent with a known amount is paid immediately; anything needing a
+  // dice roll stays pending for settleLanding.
   function settleAt(tileIndex: number, collectOnGo: boolean, rentMultiplier?: number, dice?: number) {
     const tile = getTile(board, tileIndex)
     const landing = { playerId, tileIndex, steps: dice }
@@ -276,6 +304,10 @@ function resolveMove(
     }
   }
 
+  // Draw from the matching deck. Held cards are excluded and the queued order is
+  // honoured, falling back to a deterministic shuffle. If the deck is empty the
+  // landing stays pending so the physical deck can be used instead. Movement
+  // effects re-enter follow(), which is why the draw count is capped above.
   function drawCard(deck: DeckId, tileIndex: number) {
     const definitions = decks?.[deck]
     if (!definitions?.length) {
@@ -366,6 +398,8 @@ function resolveMove(
   return commit(session, table, label, payments, presentation)
 }
 
+// Normal dice move: the operator enters the physical dice total and the engine
+// derives the destination while treating every passed square as walked.
 export function movePlayer(
   session: TableSession,
   rules: RulePack,
@@ -382,6 +416,8 @@ export function movePlayer(
   return resolveMove(session, rules, board, playerId, (start + steps) % board.length, steps, decks)
 }
 
+// Classify a dragged token. A forward distance within one dice roll counts as a
+// normal move; anything else is treated as a plain jump to the target.
 export function classifyDrop(start: number, target: number, length: number, rules: RulePack) {
   const distance = forwardDistance(start, target, length)
   const { diceCount, diceSides } = rules.turn
@@ -435,6 +471,9 @@ export function advanceTurn(session: TableSession): TableSession {
   return setActivePlayer(session, nextPlayer.id)
 }
 
+// Move to an explicit tile, used for card effects recorded by hand. With events
+// disabled only the token (and optional GO income) changes; with events enabled
+// the full landing pipeline runs as if the token had walked there.
 export function moveToTile(
   session: TableSession,
   rules: RulePack,
@@ -474,6 +513,10 @@ export function moveToTile(
   )
 }
 
+// Build the UI-facing quote for the pending landing without mutating anything.
+// Street rent multiplies the printed table by the color-set bonus, railroads
+// scale with owned count, and utilities delegate to quoteUtilityRent. Stale or
+// unknown landings throw instead of guessing an amount.
 export function quoteLanding(session: TableSession, rules: RulePack, board: readonly BoardTile[], roll?: number): LandingQuote | null {
   const pending = session.table.pending
   if (!pending) return null
@@ -526,6 +569,9 @@ export function quoteLanding(session: TableSession, rules: RulePack, board: read
     return { ...pending, ownerId, amount: amount * multiplier, explanation: `业主持有 ${count} 条铁路。${multiplier === 1 ? '' : `抽牌要求普通租金乘 ${multiplier}。`}` }
   }
 
+  // A forced rent multiplier (for example a card demanding double rent) is
+  // expressed by overriding the rule pack, so quoteUtilityRent stays the only
+  // place that knows how utility rent is computed.
   const special = pending.rentMultiplier
   const utilityRules: RulePack = special === undefined ? rules : {
     ...rules,
@@ -545,6 +591,10 @@ export function quoteLanding(session: TableSession, rules: RulePack, board: read
   return { ...pending, ownerId, amount: utility.amount, allowAmountOverride: needsInput, explanation: utility.explanation }
 }
 
+// Resolve the pending landing with the operator's choice. 'buy' also records an
+// auction result via auctionPrice/auctionBuyerId, 'pay' settles rent, tax or a
+// card debt, and 'dismiss' closes events that need no money. The resolution is
+// one commit, so it undoes as a single step.
 export function settleLanding(
   session: TableSession,
   rules: RulePack,
@@ -599,6 +649,10 @@ export function settleLanding(
   throw new Error('这一步与当前落地事件不匹配。')
 }
 
+// Buy or sell one building level. House rules enforced here: the whole color
+// group must be owned and unmortgaged, levels must stay within one of each
+// other, and physical bank stock limits apply. Selling refunds half the build
+// cost, rounded down but never below 1.
 export function changeBuildings(
   session: TableSession,
   rules: RulePack,
@@ -638,6 +692,9 @@ export function redemptionPrice(tile: Extract<BoardTile, { mortgage: number }>, 
   return Math.ceil(tile.mortgage * (1 + rules.mortgage.redemptionInterestPercent / 100))
 }
 
+// Mortgage or redeem one property. Mortgaging pays the printed value to the
+// owner, redeeming charges the interest-inclusive price. A street group must be
+// clear of buildings before either direction is allowed.
 export function toggleMortgage(
   session: TableSession,
   rules: RulePack,
@@ -666,6 +723,10 @@ export function toggleMortgage(
   ])
 }
 
+// Hand a property to another player, optionally for an agreed price. The move is
+// blocked while rent on that tile is unresolved and while its color group still
+// has buildings, so ownership and buildings never drift apart. A zero price is a
+// plain hand-over with no ledger entry.
 export function transferProperty(
   session: TableSession,
   board: readonly BoardTile[],
@@ -699,6 +760,8 @@ export function transferProperty(
   return commit(session, { ...session.table, properties }, label, payments)
 }
 
+// Effect chosen by the operator after reading a physical card, mirroring the
+// data-driven card effects used by the digital decks.
 export type PhysicalCardEffect =
   | { kind: 'cash'; amount: number; note?: string }
   | { kind: 'each-player'; amount: number; note?: string }
@@ -707,6 +770,9 @@ export type PhysicalCardEffect =
   | { kind: 'jail' }
   | { kind: 'none' }
 
+// Apply a manually entered card effect. activeDecks is passed through so a card
+// that moves the token can still draw follow-up cards. Money effects become
+// ordinary ledger payments, so they show up in history and undo normally.
 export function settlePhysicalCard(
   session: TableSession,
   rules: RulePack,
@@ -844,6 +910,9 @@ export function undoLabel(session: TableSession): string | undefined {
   return session.operations[0]?.label ?? (entry ? entry.note || '最近一笔银行交易' : undefined)
 }
 
+// Undo the newest operation: restore the players/table snapshot and stamp the
+// ledger entries it created as undone. Sessions with no operations (only manual
+// payments) fall back to undoPayment, keeping the two undo layers consistent.
 export function undoTable(session: TableSession): TableSession {
   const [operation, ...operations] = session.operations
   if (!operation) return { ...session, ...undoPayment(session) }
