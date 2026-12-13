@@ -474,6 +474,13 @@ export function moveToTile(
   )
 }
 
+/**
+ * Works out what a landing would cost without changing anything.
+ *
+ * Used by the landing panel so the player sees the amount and the reason (base
+ * rent, a complete colour set, houses, a card multiplier) before confirming.
+ * A utility rent that depends on a re-roll returns `needsRoll` instead of a guess.
+ */
 export function quoteLanding(session: TableSession, rules: RulePack, board: readonly BoardTile[], roll?: number): LandingQuote | null {
   const pending = session.table.pending
   if (!pending) return null
@@ -545,6 +552,13 @@ export function quoteLanding(session: TableSession, rules: RulePack, board: read
   return { ...pending, ownerId, amount: utility.amount, allowAmountOverride: needsInput, explanation: utility.explanation }
 }
 
+/**
+ * Applies the player's decision for the pending landing: buy at list price, win
+ * it at auction, pay rent or tax, settle a card's payments, or dismiss the event.
+ *
+ * Every branch commits through `commit`, so a purchase, an auction win and a rent
+ * payment all become one undoable step with their ledger entry attached.
+ */
 export function settleLanding(
   session: TableSession,
   rules: RulePack,
@@ -599,6 +613,10 @@ export function settleLanding(
   throw new Error('这一步与当前落地事件不匹配。')
 }
 
+/**
+ * Buys or sells one house on a street the player owns, charging or refunding the
+ * house cost from the rule pack and refusing to build past the hotel limit.
+ */
 export function changeBuildings(
   session: TableSession,
   rules: RulePack,
@@ -634,6 +652,10 @@ export function changeBuildings(
   return commit(session, { ...session.table, properties }, `${tile.name}${note}`, [payment])
 }
 
+/**
+ * Price of lifting a mortgage: the mortgage value plus the interest rate the rule
+ * pack defines.
+ */
 export function redemptionPrice(tile: Extract<BoardTile, { mortgage: number }>, rules: RulePack) {
   return Math.ceil(tile.mortgage * (1 + rules.mortgage.redemptionInterestPercent / 100))
 }
