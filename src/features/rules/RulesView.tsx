@@ -1,5 +1,5 @@
 import type { RulePack } from '../../game/rules/rule-pack.ts'
-import { changeKey, describeChange, type SavedRulePack } from './ruleLibrary.ts'
+import { changeKey, describeChange, formatRuleValue, type SavedRulePack } from './ruleLibrary.ts'
 
 export function RulesView({ rules, activePack }: { rules: RulePack; activePack?: SavedRulePack }) {
   return <div className="content-grid">
@@ -13,9 +13,9 @@ export function RulesView({ rules, activePack }: { rules: RulePack; activePack?:
           return <div key={changeKey(change)}>
             <dt>{info.label}</dt>
             <dd>
-              <span className="rule-diff-before">¤ {info.before.toLocaleString('en-GB')}</span>
+              <span className="rule-diff-before">{formatRuleValue(info.before)}</span>
               {' → '}
-              <strong className="rule-diff-after">¤ {change.value.toLocaleString('en-GB')}</strong>
+              <strong className="rule-diff-after">{formatRuleValue(change.value)}</strong>
             </dd>
           </div>
         })}

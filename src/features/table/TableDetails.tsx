@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { BoardTile } from '../../data/boards/c1009-board.ts'
 import type { RulePack } from '../../game/rules/rule-pack.ts'
-import { quoteLanding, redemptionPrice, type PhysicalCardEffect, type TableSession } from '../../game/table.ts'
+import { streetRent, quoteLanding, redemptionPrice, type PhysicalCardEffect, type TableSession } from '../../game/table.ts'
 import { accountName } from '../history/Ledger.tsx'
 import { groupColors } from './BoardView.tsx'
 
@@ -97,6 +97,7 @@ export function TileDetails({ session, rules, board, tile, onMove, onBuild, onMo
     ? groupTiles.some(item => (session.table.properties[item.id]?.buildings ?? 0) > 0)
     : false
   const redeemCost = tile.kind !== 'event' ? redemptionPrice(tile, rules) : 0
+  const setPrice = tile.kind === 'street' ? streetRent(tile, 0, true, rules) : 0
   const streetLabels = ['Base rent', '1 house', '2 houses', '3 houses', '4 houses', 'Hotel']
   const effectiveTarget = otherPlayers.some(p => p.id === tradeTarget) ? tradeTarget : (otherPlayers[0]?.id ?? '')
   const validTradePrice = /^\d+$/.test(tradePrice.trim())
@@ -114,7 +115,7 @@ export function TileDetails({ session, rules, board, tile, onMove, onBuild, onMo
     {tile.kind === 'street' && <div className="color-group-card" data-complete={groupComplete || undefined}>
       <div className="color-group-head">
         <strong>Colour group ({groupTiles.length} spaces)</strong>
-        <span>{groupComplete ? `✓ ${accountName(session, property.ownerId)} · Complete set (base rent × ${rules.rent.completeColorSetMultiplier})` : property ? `${accountName(session, property.ownerId)} owns ${groupOwnedBySame}/${groupTiles.length}` : 'Incomplete set'}</span>
+        <span>{groupComplete ? `✓ ${accountName(session, property.ownerId)} · Complete set · ${money(setPrice)}` : property ? `${accountName(session, property.ownerId)} owns ${groupOwnedBySame}/${groupTiles.length}` : 'Incomplete set'}</span>
       </div>
       <div className="color-group-chips">
         {groupTiles.map(item => {
@@ -127,7 +128,7 @@ export function TileDetails({ session, rules, board, tile, onMove, onBuild, onMo
     </div>}
 
     {tile.kind === 'street' && <div className="rent-schedule">
-      <p className="eyebrow">Rent (full set × {rules.rent.completeColorSetMultiplier})</p>
+      <p className="eyebrow">Rent · Full set {money(setPrice)}</p>
       <dl className="rule-list compact">
         {tile.rents.map((rent, tier) => (
           <div key={tier} data-current={property && !property.mortgaged && property.buildings === tier || undefined}>
@@ -321,7 +322,7 @@ export function LandingDetails({ session, rules, board, onSettle, onPhysicalCard
         </div>
         <div className="physical-move-row">
           <select value={cardMoveTarget} onChange={event => setCardMoveTarget(event.target.value)} aria-label="Destination">
-            {board.map((tile, idx) => <option key={tile.id} value={idx}>{idx + 1}. {tile.name}</option>)}
+            {board.map((tile, idx) => <option key={tile.id} value={idx}>{idx}. {tile.name}</option>)}
           </select>
           <button type="button" className="button button-secondary" onClick={() => onPhysicalCard({
             kind: 'move', targetIndex: Number(cardMoveTarget), collectGo: cardMoveCollectGo, triggerEvents: true,

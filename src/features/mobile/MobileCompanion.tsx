@@ -1,3 +1,4 @@
+import { streetRent } from '../../game/table.ts'
 import { useState } from 'react'
 import type { BoardTile } from '../../data/boards/c1009-board.ts'
 import type { RulePack } from '../../game/rules/rule-pack.ts'
@@ -229,7 +230,7 @@ export function MobileCompanion({
               </div>
               <div className="physical-move-row">
                 <select value={moveTarget} onChange={event => setMoveTarget(event.target.value)} aria-label="Destination">
-                  {board.map((tile, idx) => <option key={tile.id} value={idx}>{idx + 1}. {tile.name}</option>)}
+                  {board.map((tile, idx) => <option key={tile.id} value={idx}>{idx}. {tile.name}</option>)}
                 </select>
                 <button type="button" className="button button-primary" onClick={() => {
                   setMoveOpen(false)
@@ -277,7 +278,8 @@ export function MobileCompanion({
             {myProperties.map(({ tile, index, prop }) => {
               const color = tile.kind === 'street' ? groupColors[tile.group] : tile.kind === 'railroad' ? '#334155' : '#0284c7'
               const rentHint = tile.kind === 'street'
-                ? `Rent ${money(tile.rents[prop.buildings])}`
+                ? `Rent ${money(streetRent(tile, prop.buildings,
+                  board.every(t => t.kind !== 'street' || t.group !== tile.group || session.table.properties[t.id]?.ownerId === me.id), rules))}`
                 : tile.kind === 'railroad' ? 'Railroad' : 'Utility'
               return <button key={tile.id} type="button" className="m-deed-card" data-mortgaged={prop.mortgaged || undefined} onClick={() => onOpenTile(index)}>
                 <span className="m-deed-bar" style={{ background: color }} />

@@ -2,7 +2,7 @@ export type StreetGroup = 'brown' | 'light-blue' | 'pink' | 'orange' | 'red' | '
 
 export type BoardTile =
   | { kind: 'event'; id: string; name: string; eventId: string }
-  | { kind: 'street'; id: string; name: string; group: StreetGroup; price: number; mortgage: number; buildCost: number; rents: readonly number[] }
+  | { kind: 'street'; id: string; name: string; group: StreetGroup; price: number; mortgage: number; buildCost: number; setRent?: number; rents: readonly number[] }
   | { kind: 'railroad' | 'utility'; id: string; name: string; price: number; mortgage: number }
 
 type StreetTile = Extract<BoardTile, { kind: 'street' }>

@@ -1,7 +1,7 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
 import { Icon } from '../../components/Icon.tsx'
 import {
-  changeKey, createRulePack, describeChange, globalFieldOptions, parseChange, parseDraft, parseRulePack,
+  chinaCityChanges, formatRuleValue, changeKey, createRulePack, describeChange, globalFieldOptions, parseChange, parseDraft, parseRulePack,
   supportedDeeds, supportedStreets, tileFieldOptions,
   type NumberField, type RuleChange, type SavedRulePack, type TileField,
 } from './ruleLibrary.ts'
@@ -38,35 +38,35 @@ function formatSize(bytes: number) {
 }
 
 function isTileField(field: AddField): field is TileField {
-  return field === 'deedPrice' || field === 'streetBaseRent' || field === 'buildCost'
+  return tileFieldOptions.some(o => o.field === field)
 }
 
-function ManualAddRow({ onAdd }: { onAdd: (change: RuleChange) => void }) {
+function ManualAddRow({ onAdd, values }: { values: Record<string, string>; onAdd: (change: RuleChange) => void }) {
   const [field, setField] = useState<AddField>('startingBalance')
   const [tileId, setTileId] = useState(supportedDeeds[0]?.id ?? '')
   const [amount, setAmount] = useState('')
   const [addError, setAddError] = useState('')
 
   const needsTile = isTileField(field)
-  const tileList = field === 'deedPrice' ? supportedDeeds : supportedStreets
+  const tileList = tileFieldOptions.find(o => o.field === field)?.streetOnly ? supportedStreets : supportedDeeds
   const effectiveTileId = tileList.some(tile => tile.id === tileId) ? tileId : (tileList[0]?.id ?? '')
-  const previewChange: RuleChange = needsTile
-    ? { field, tileId: effectiveTileId, value: 0 }
-    : { field, value: 0 }
+  const previewChange: RuleChange = field === 'deedName'
+    ? { field, tileId: effectiveTileId, value: '' }
+    : isTileField(field) ? { field, tileId: effectiveTileId, value: 0 } : { field, value: 0 }
   const currentDefault = describeChange(previewChange).before
 
   function handleAdd() {
     setAddError('')
     const trimmed = amount.trim()
-    if (!/^\d+$/.test(trimmed)) {
+    if (field !== 'deedName' && !/^\d+$/.test(trimmed)) {
       setAddError('Enter a non-negative whole number.')
       return
     }
     try {
       const parsed = parseChange(needsTile
-        ? { field, tileId: effectiveTileId, value: Number(trimmed) }
+        ? { field, tileId: effectiveTileId, value: field === 'deedName' ? trimmed : Number(trimmed) }
         : { field, value: Number(trimmed) })
-      if (parsed.value === currentDefault) {
+      if (parsed.value === currentDefault && parsed.field !== 'setRent') {
         setAddError(`Already matches the classic value (${currentDefault}).`)
         return
       }
@@ -81,7 +81,7 @@ function ManualAddRow({ onAdd }: { onAdd: (change: RuleChange) => void }) {
     <p className="eyebrow">Add a rule</p>
     <div className="rule-add-grid">
       <label className="field"><span>Rule type</span>
-        <select value={field} onChange={event => { setField(event.target.value as AddField); setAddError('') }}>
+        <select value={field} onChange={event => { setField(event.target.value as AddField); setAmount(''); setAddError('') }}>
           <optgroup label="General">
             {globalFieldOptions.map(opt => <option key={opt.field} value={opt.field}>{opt.label}</option>)}
           </optgroup>
@@ -90,13 +90,13 @@ function ManualAddRow({ onAdd }: { onAdd: (change: RuleChange) => void }) {
           </optgroup>
         </select>
       </label>
-      {needsTile && <label className="field"><span>Property</span>
-        <select value={effectiveTileId} onChange={event => { setTileId(event.target.value); setAddError('') }}>
-          {tileList.map(tile => <option key={tile.id} value={tile.id}>{tile.name}</option>)}
+      {needsTile && <label className="field"><span>Property · count from GO (0)</span>
+        <select value={effectiveTileId} onChange={event => { setTileId(event.target.value); setAmount(''); setAddError('') }}>
+          {tileList.map(tile => <option key={tile.id} value={tile.id}>#{tile.position} · {values['deedName:' + tile.id]?.trim() || tile.name}</option>)}
         </select>
       </label>}
-      <label className="field"><span>New amount (original {currentDefault.toLocaleString('en-GB')})</span>
-        <input inputMode="numeric" value={amount} placeholder={String(currentDefault)}
+      <label className="field"><span>{field === 'deedName' ? 'New name' : 'New amount'} (original {currentDefault.toLocaleString('en-GB')})</span>
+        <input inputMode={field === 'deedName' ? 'text' : 'numeric'} maxLength={field === 'deedName' ? 40 : 7} value={amount} placeholder={String(currentDefault)}
           onChange={event => { setAmount(event.target.value); setAddError('') }} />
       </label>
     </div>
@@ -107,13 +107,14 @@ function ManualAddRow({ onAdd }: { onAdd: (change: RuleChange) => void }) {
   </div>
 }
 
-export function RuleLibraryPanel({ library, activePackId, onSave, onDelete }: {
+export function RuleLibraryPanel({ library, activePackId, onSave, onDelete, manualStart }: {
+  manualStart?: boolean
   library: readonly SavedRulePack[]
   activePackId?: string
   onSave: (pack: SavedRulePack) => void
   onDelete: (pack: SavedRulePack) => void
 }) {
-  const [mode, setMode] = useState<Mode>('ai')
+  const [mode, setMode] = useState<Mode>(manualStart ? 'manual' : 'ai')
   const [apiStatus, setApiStatus] = useState<ApiStatus>({ state: 'checking' })
   const [photos, setPhotos] = useState<File[]>([])
   const [previews, setPreviews] = useState<string[]>([])
@@ -124,7 +125,7 @@ export function RuleLibraryPanel({ library, activePackId, onSave, onDelete }: {
   const [editionEvidence, setEditionEvidence] = useState('')
   const [notes, setNotes] = useState<string[]>([])
   const [unchangedCount, setUnchangedCount] = useState(0)
-  const [entries, setEntries] = useState<DraftEntry[] | null>(null)
+  const [entries, setEntries] = useState<DraftEntry[] | null>(manualStart ? [] : null)
   const [values, setValues] = useState<Record<string, string>>({})
   const [name, setName] = useState('')
   const [confirmedBase, setConfirmedBase] = useState(false)
@@ -193,7 +194,7 @@ export function RuleLibraryPanel({ library, activePackId, onSave, onDelete }: {
       const response = await fetch('/api/rules/extract', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ images, deeds: supportedDeeds.map(({ id, name: deedName }) => ({ id, name: deedName })) }),
+        body: JSON.stringify({ images, deeds: supportedDeeds }),
       })
       const result: unknown = await response.json()
       if (!response.ok) {
@@ -208,6 +209,7 @@ export function RuleLibraryPanel({ library, activePackId, onSave, onDelete }: {
       setUnchangedCount(next.unchangedCount)
       setEntries(next.changes)
       setValues(Object.fromEntries(next.changes.map(change => [changeKey(change), String(change.value)])))
+      setConfirmedBase(false)
       if (!name) {
         const autoName = [next.edition, next.editionName].filter(Boolean).join(' ')
         setName(autoName ? autoName.slice(0, 40) : 'House rules')
@@ -220,6 +222,7 @@ export function RuleLibraryPanel({ library, activePackId, onSave, onDelete }: {
 
   function addEntryToDraft(change: RuleChange) {
     const id = changeKey(change)
+    setConfirmedBase(false)
     setEntries(current => {
       const list = current ?? []
       const exists = list.some(item => changeKey(item) === id)
@@ -232,6 +235,7 @@ export function RuleLibraryPanel({ library, activePackId, onSave, onDelete }: {
   }
 
   function removeDraftEntry(id: string) {
+    setConfirmedBase(false)
     setEntries(current => current ? current.filter(item => changeKey(item) !== id) : current)
     setValues(current => {
       const next = { ...current }
@@ -248,9 +252,9 @@ export function RuleLibraryPanel({ library, activePackId, onSave, onDelete }: {
       const changes = entries.flatMap(item => {
         const amount = values[changeKey(item)]?.trim()
         if (!amount) return []
-        if (!/^\d+$/.test(amount)) throw new Error('Enter whole numbers. Remove or clear values to skip them.')
-        const change = parseChange({ ...item, value: Number(amount) })
-        return change.value === describeChange(change).before ? [] : [change]
+        if (item.field !== 'deedName' && !/^\d+$/.test(amount)) throw new Error('Enter whole numbers. Remove or clear values to skip them.')
+        const change = parseChange({ ...item, value: item.field === 'deedName' ? amount : Number(amount) })
+        return change.field !== 'setRent' && change.value === describeChange(change).before ? [] : [change]
       })
       if (!changes.length) throw new Error('Change at least one classic value.')
       const pack = createRulePack(name, changes)
@@ -285,10 +289,10 @@ export function RuleLibraryPanel({ library, activePackId, onSave, onDelete }: {
 
   return <div className="rule-library">
     <div className="segmented rule-mode-tabs" role="group" aria-label="Create a pack">
-      <button type="button" aria-pressed={mode === 'ai'} onClick={() => { setMode('ai'); setError('') }}>
+      <button type="button" disabled={busy} aria-pressed={mode === 'ai'} onClick={() => { setMode('ai'); setError('') }}>
         <Icon name="camera" size={15} /> Photo import
       </button>
-      <button type="button" aria-pressed={mode === 'manual'} onClick={() => {
+      <button type="button" disabled={busy} aria-pressed={mode === 'manual'} onClick={() => {
         setMode('manual')
         setError('')
         if (entries === null) setEntries([])
@@ -302,20 +306,20 @@ export function RuleLibraryPanel({ library, activePackId, onSave, onDelete }: {
         <span className="rule-status-dot" aria-hidden="true" />
         <div>
           {apiStatus.state === 'checking' && <span>Checking DeepSeek…</span>}
-          {apiStatus.state === 'ready' && <span><strong>DeepSeek ready</strong> · Model <code>{apiStatus.model}</code></span>}
+          {apiStatus.state === 'ready' && <span><strong>DeepSeek key configured</strong> · Model <code>{apiStatus.model}</code></span>}
           {apiStatus.state === 'unconfigured' && <span><strong>API key missing</strong> · {apiStatus.message} (copy <code>.env.example</code> to <code>.env.local</code> or use Manual setup)</span>}
           {apiStatus.state === 'offline' && <span><strong>Photo service unavailable</strong> · Use the launcher or <code>npm run dev</code> to start</span>}
         </div>
       </div>
 
       <h3>Import from photos</h3>
-      <p className="muted">Upload 1–3 photos of the box, rules or deeds (JPG, PNG or WebP, up to 2 MB each). Check each suggested value against the printed text before saving.</p>
+      <p className="muted">Upload 1–3 photos of the board, rules or deeds (JPG, PNG or WebP, up to 2 MB each). Check each suggested value against the printed text before saving.</p>
 
       <label className="photo-dropzone">
         <input key={photoInputVersion} type="file" multiple disabled={busy} accept="image/jpeg,image/png,image/webp" onChange={choosePhotos} />
         <span className="photo-dropzone-icon"><Icon name="camera" size={22} /></span>
         <strong>Select up to 3 photos</strong>
-        <small>Include the starting cash, GO rules, deeds or edition code.</small>
+        <small>For renamed streets, include the board and matching deeds.</small>
       </label>
 
       {photos.length > 0 && <ul className="photo-preview-grid">
@@ -340,7 +344,7 @@ export function RuleLibraryPanel({ library, activePackId, onSave, onDelete }: {
 
       <details className="rule-schema-details">
         <summary>Supported fields and JSON format</summary>
-        <p className="muted">Starting cash, GO reward, income tax, luxury tax, bail, price, base rent and building cost must be non-negative integers with a photo number and supporting text. Unclear items go in <code>notes</code>.</p>
+        <p className="muted">Start at GO (0) and follow the arrow. Check each position, printed name, price, building cost and rent tier. General rules include starting cash, GO reward, taxes and bail. Unclear items go in <code>notes</code>.</p>
       </details>
     </section>}
 
@@ -357,24 +361,33 @@ export function RuleLibraryPanel({ library, activePackId, onSave, onDelete }: {
       {notes.length > 0 && <ul className="rule-import-notes">{notes.map((note, index) => <li key={index}>{note}</li>)}</ul>}
 
       {activeEntries.length > 0 ? <div className="rule-candidate-list">
-        <p className="muted">Check each amount. Edit, clear or remove it as needed.</p>
+        <p className="muted">Check positions from GO (0). Edit, clear or remove changes.</p>
         {activeEntries.map(change => {
           const id = changeKey(change)
           const info = describeChange(change)
           return <div className="rule-candidate" key={id}>
             <div className="rule-candidate-head">
               <strong>{info.label}</strong>
-              <span className="rule-diff-pill">Original ¤ {info.before.toLocaleString('en-GB')}</span>
+              <span className="rule-diff-pill">Original {formatRuleValue(info.before)}</span>
               <button type="button" className="rule-candidate-remove" aria-label={`Remove${info.label}`} onClick={() => removeDraftEntry(id)}>Remove</button>
             </div>
-            <input inputMode="numeric" aria-label={`${info.label} new amount`} value={values[id] ?? ''}
-              onChange={event => setValues(current => ({ ...current, [id]: event.target.value }))} />
+            <input inputMode={change.field === 'deedName' ? 'text' : 'numeric'} maxLength={change.field === 'deedName' ? 40 : 7} aria-label={info.label + (change.field === 'deedName' ? ' new name' : ' new amount')} value={values[id] ?? ''}
+              onChange={event => { setConfirmedBase(false); setValues(current => ({ ...current, [id]: event.target.value })) }} />
             <small>{change.photo ? `Photo ${change.photo} (${photos[change.photo - 1]?.name ?? 'Uploaded '}) · ` : ''}{change.evidence}</small>
           </div>
         })}
       </div> : <p className="muted">{mode === 'ai' ? 'No differences from C1009 found. Try a clearer photo or add a rule below.' : 'Change at least one classic value to create a new pack.'}</p>}
 
-      <ManualAddRow onAdd={addEntryToDraft} />
+      <ManualAddRow values={values} onAdd={addEntryToDraft} />
+      {mode === 'manual' && !activeEntries.length && <button type="button" className="button button-secondary"
+        onClick={() => {
+          setEntries(chinaCityChanges.map(change => ({ ...change, evidence: 'China Cities template · classic prices and rents' })))
+          setValues(Object.fromEntries(chinaCityChanges.map(change => [changeKey(change), String(change.value)])))
+          setName('China Cities')
+          setConfirmedBase(false)
+          setSaved('')
+          setError('')
+        }}>Use China Cities template</button>}
 
       {activeEntries.length > 0 && <>
         <label className="field"><span>Pack name</span>

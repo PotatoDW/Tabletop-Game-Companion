@@ -628,7 +628,7 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
     if (panel.kind === 'tile') {
       const index = panel.index
       const tile = board[index]
-      floating = { title: tile.name, subtitle: `Space ${index + 1} `, body: <TileDetails session={session} rules={rules} board={board} tile={tile}
+      floating = { title: tile.name, subtitle: `Space ${index} `, body: <TileDetails session={session} rules={rules} board={board} tile={tile}
         onMove={() => mover && panelAction(() => moveToken(session, board, mover.id, index), `Moved ${mover.name} to “${tile.name}”.`, null)}
         onBuild={delta => panelAction(() => changeBuildings(session, rules, board, tile.id, delta), `“${tile.name}” buildings and balance updated.`)}
         onMortgage={() => panelAction(() => toggleMortgage(session, rules, board, tile.id), `“${tile.name}” mortgage and balance updated.`)}

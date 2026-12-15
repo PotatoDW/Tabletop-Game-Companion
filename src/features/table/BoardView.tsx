@@ -32,7 +32,7 @@ const boardLabels: Record<string, string> = {
 }
 
 function boardLabel(name: string) {
-  return boardLabels[name] ?? name.replace(/ Avenue$/, ' Ave').replace(/ Place$/, ' Pl')
+  return (Object.hasOwn(boardLabels, name) ? boardLabels[name] : undefined) ?? name.replace(/ Avenue$/, ' Ave').replace(/ Place$/, ' Pl')
 }
 
 type Player = { id: string; name: string; balance: number }
@@ -321,7 +321,7 @@ export function BoardView({
           const buildingLabel = property?.buildings === 5 ? 'Hotel'
             : property?.buildings ? `${property.buildings} ${property.buildings === 1 ? 'house' : 'houses'}` : 'No buildings'
           const description = [
-            `Space ${index + 1} ${tile.name}`,
+            `Space ${index} ${tile.name}`,
             tile.kind !== 'event' && (owner ? `Owner · ${owner.name} · ${buildingLabel}` : `Unowned · ¤ ${tile.price}`),
             property?.mortgaged && 'Mortgaged',
             occupants.length > 0 && `${occupants.map(player => player.name).join(', ')} here`,
@@ -359,7 +359,7 @@ export function BoardView({
               <span className="board-tile-caption" aria-hidden="true">
                 {symbol && <span className="board-tile-symbol">{symbol}</span>}
                 <span className="board-tile-name">{boardLabel(tile.name)}</span>
-                <span className="board-tile-mini">{tile.kind === 'event' ? (symbol || index + 1) : index + 1}</span>
+                <span className="board-tile-mini">{tile.kind === 'event' ? (symbol || index) : index}</span>
               </span>
               {tile.kind !== 'event' && (owner ? (
                 <span className="board-tile-property" aria-hidden="true">

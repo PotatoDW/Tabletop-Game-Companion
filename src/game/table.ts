@@ -4,6 +4,12 @@ import { findBoardEvent, quoteUtilityRent } from './game.ts'
 import { applyPayment, BANK, undoPayment, type Payment, type Session } from './ledger.ts'
 import type { RulePack } from './rules/rule-pack.ts'
 
+// 棋盘、钱包和结算共用同一套租金，已建房时不再叠加同色组倍率。
+export function streetRent(tile: Extract<BoardTile, { kind: 'street' }>, buildings: number, complete: boolean, rules: RulePack) {
+  if (!buildings && complete) return tile.setRent ?? tile.rents[0] * rules.rent.completeColorSetMultiplier
+  return tile.rents[buildings]
+}
+
 export type Landing = {
   kind: 'purchase' | 'rent' | 'tax' | 'card' | 'jail' | 'card-payment'
   playerId: string
@@ -511,10 +517,10 @@ export function quoteLanding(session: TableSession, rules: RulePack, board: read
     const complete = board.filter(item => item.kind === 'street' && item.group === tile.group)
       .every(item => session.table.properties[item.id]?.ownerId === ownerId)
     const multiplier = property.buildings === 0 && complete ? rules.rent.completeColorSetMultiplier : 1
-    const amount = tile.rents[property.buildings] * multiplier
+    const amount = streetRent(tile, property.buildings, complete, rules)
     const explanation = property.buildings === 5 ? 'Hotel rent.'
       : property.buildings ? `Rent for ${property.buildings} ${property.buildings === 1 ? 'house' : 'houses'}.`
-      : complete ? `Full set. Base rent × ${multiplier}.` : 'Base rent applies.'
+      : complete && tile.setRent !== undefined ? 'Full colour set rent.' : complete ? `Full set. Base rent × ${multiplier}.` : 'Base rent applies.'
     return { ...pending, ownerId, amount, explanation }
   }
 
@@ -635,7 +641,8 @@ export function changeBuildings(
 }
 
 export function redemptionPrice(tile: Extract<BoardTile, { mortgage: number }>, rules: RulePack) {
-  return Math.ceil(tile.mortgage * (1 + rules.mortgage.redemptionInterestPercent / 100))
+  // 利息先按整数百分比计算，避免 200 × 1.1 向上取整为 221。
+  return tile.mortgage + Math.ceil(tile.mortgage * rules.mortgage.redemptionInterestPercent / 100)
 }
 
 export function toggleMortgage(
