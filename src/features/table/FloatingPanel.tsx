@@ -18,7 +18,7 @@ export function FloatingPanel({ title, subtitle, onClose, children }: {
     }}>
     <header className="float-heading">
       <div><p className="eyebrow">{subtitle}</p><h2 id="table-float-title">{title}</h2></div>
-      <button type="button" className="float-close" onClick={onClose} aria-label="关闭浮板" autoFocus>×</button>
+      <button type="button" className="float-close" onClick={onClose} aria-label="Close panel" autoFocus>×</button>
     </header>
     {children}
   </dialog>

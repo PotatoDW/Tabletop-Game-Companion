@@ -10,20 +10,20 @@ export type DemoScenarioId = 'go' | 'rent' | 'purchase' | 'chance'
 
 function tileIndex(profile: RulesProfile, id: string): number {
   const index = profile.board.findIndex(tile => tile.id === id)
-  if (index < 0) throw new Error('当前规则包缺少演示所需的棋格。')
+  if (index < 0) throw new Error('Required spaces are missing.')
   return index
 }
 
 function balticStreet(profile: RulesProfile) {
   const tile = profile.board[tileIndex(profile, 'baltic')]
-  if (tile.kind !== 'street') throw new Error('当前规则包的演示地产需要是普通街道。')
+  if (tile.kind !== 'street') throw new Error('Select a street for this demo.')
   return tile
 }
 
 function goReward(profile: RulesProfile) {
   const event = findBoardEvent(profile.rules, 'go')
   if (event?.trigger !== 'land-or-pass' || event.effect.kind !== 'bank-payment' || event.effect.direction !== 'from-bank') {
-    throw new Error('当前规则包不支持经过起点领取奖励的演示。')
+    throw new Error('GO demo unavailable.')
   }
   return event.effect.amount
 }
@@ -31,17 +31,17 @@ function goReward(profile: RulesProfile) {
 function chanceDividend(profile: RulesProfile) {
   const card = profile.decks.chance.find(item => item.id === 'chance-dividend')
   if (!card || card.effect.kind !== 'cash' || card.effect.amount < 0) {
-    throw new Error('当前规则包缺少可演示的机会牌「银行股息」。')
+    throw new Error('The Bank dividend card is missing.')
   }
   return { id: card.id, title: card.title, amount: card.effect.amount }
 }
 
 function formatMoney(amount: number) {
-  return `${amount.toLocaleString('zh-CN')} 游戏币`
+  return `${amount.toLocaleString('en-GB')} credits`
 }
 
 export function createDemoSession(profile: RulesProfile = c1009Profile): TableSession {
-  const session = addTable(newSession(profile.rules, ['玩家甲', '玩家乙'], profile.rules.setup.startingBalance))
+  const session = addTable(newSession(profile.rules, ['Player A', 'Player B'], profile.rules.setup.startingBalance))
   const start = tileIndex(profile, 'go')
   return {
     ...session,
@@ -58,33 +58,33 @@ export function getDemoScenarios(profile: RulesProfile): Array<{ id: DemoScenari
   const card = chanceDividend(profile)
 
   function fundingNote(amount: number) {
-    return amount > profile.rules.setup.startingBalance ? `乙的演示余额预置为 ${formatMoney(amount)}。` : ''
+    return amount > profile.rules.setup.startingBalance ? `B starts with ${formatMoney(amount)}.` : ''
   }
 
   return [
     {
       id: 'go',
-      title: '经过起点',
-      description: reward ? `乙经过起点，银行发放 ${formatMoney(reward)}。` : '乙经过起点。奖励为 0，余额保持不变。',
+      title: 'Passing GO',
+      description: reward ? `B passes GO and collects ${formatMoney(reward)}.` : 'B passes GO. No reward is due.',
     },
     {
       id: 'rent',
-      title: '落地付租',
+      title: 'Paying rent',
       description: street.rents[0]
-        ? `乙走到甲的「${street.name}」，自动向甲支付 ${formatMoney(street.rents[0])}。 ${fundingNote(street.rents[0])}`.trim()
-        : `乙走到甲的「${street.name}」。基础租金为 0，双方余额保持不变。`,
+        ? `B lands on A’s ${street.name} and pays A ${formatMoney(street.rents[0])}. ${fundingNote(street.rents[0])}`.trim()
+        : `B lands on A’s ${street.name}. No rent is due.`,
     },
     {
       id: 'purchase',
-      title: '购买地产',
-      description: `乙走到无主的「${street.name}」，按标价 ${formatMoney(street.price)} 购买。 ${fundingNote(street.price)}`.trim(),
+      title: 'Buying property',
+      description: `B lands on unowned ${street.name} and buys it for ${formatMoney(street.price)}. ${fundingNote(street.price)}`.trim(),
     },
     {
       id: 'chance',
-      title: '抽取机会卡',
+      title: 'Drawing Chance',
       description: card.amount
-        ? `乙落到机会格，翻开预设的「${card.title}」，从银行领取 ${formatMoney(card.amount)}。`
-        : `乙落到机会格，翻开预设的「${card.title}」。卡牌金额为 0，余额保持不变。`,
+        ? `B draws “${card.title}” and collects ${formatMoney(card.amount)}.`
+        : `B draws “${card.title}”. No payment is due.`,
     },
   ]
 }
@@ -103,7 +103,7 @@ export function prepareDemoScenario(profile: RulesProfile, id: DemoScenarioId): 
     const start = before.table.positions[visitor.id]
     const steps = (target - start + board.length) % board.length
     if (steps === 0 || steps < rules.turn.diceCount || steps > rules.turn.diceCount * rules.turn.diceSides) {
-      throw new Error('当前规则包不支持该演示的预设走法。')
+      throw new Error('Unsupported demo move.')
     }
     return movePlayer(before, rules, board, visitor.id, steps, decks)
   }
@@ -116,7 +116,7 @@ export function prepareDemoScenario(profile: RulesProfile, id: DemoScenarioId): 
     const passDistance = (go - start + board.length) % board.length
     const targetDistance = (target - start + board.length) % board.length
     if (passDistance === 0 || passDistance >= targetDistance || board[target].kind === 'event') {
-      throw new Error('当前棋盘不支持经过起点的预设走法。')
+      throw new Error('No route through GO.')
     }
     before.table.positions[visitor.id] = start
     ownTile(board[target].id, visitor.id)
@@ -129,7 +129,7 @@ export function prepareDemoScenario(profile: RulesProfile, id: DemoScenarioId): 
     const tile = board[target]
     const event = tile.kind === 'event' ? findBoardEvent(rules, tile.eventId) : undefined
     if (event?.effect.kind !== 'draw-card' || event.effect.deck !== 'chance') {
-      throw new Error('当前棋盘缺少可演示的机会格。')
+      throw new Error('No Chance space available.')
     }
     before.table.deckQueues.chance = [card.id, ...decks.chance.filter(item => item.id !== card.id).map(item => item.id)]
     return { before, after: walkTo(target) }

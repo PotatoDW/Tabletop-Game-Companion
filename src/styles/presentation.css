@@ -29,7 +29,7 @@
   background: #fef3c7; border: 1px solid #fcd34d; color: #92400e;
   border-radius: 999px; font-weight: 720; font-size: .76rem;
 }
-.table-layout-demo {
+.table-layout.table-layout-demo {
   grid-template-areas:
     "demo-players demo-board demo-scenarios"
     "demo-players demo-board demo-tools";
@@ -75,8 +75,8 @@
 }
 @media (max-width: 1060px) {
   .table-projection-desktop { display: none; }
-  .table-projection-mobile { display: block; margin-bottom: 10px; }
-  .table-layout-demo {
+  .table-projection-mobile { display: block; max-width: 780px; margin: 10px auto 0; }
+  .table-layout.table-layout-demo {
     grid-template-areas:
       "demo-scenarios demo-scenarios"
       "demo-board demo-board"
@@ -87,7 +87,7 @@
   .demo-scenario-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 720px) {
-  .table-layout-demo { grid-template-areas: "demo-scenarios" "demo-board" "demo-players" "demo-tools"; }
+  .table-layout.table-layout-demo { grid-template-areas: "demo-scenarios" "demo-board" "demo-players" "demo-tools"; }
   .demo-scenarios-head { grid-template-columns: 1fr; }
 }
 @media (max-width: 480px) {

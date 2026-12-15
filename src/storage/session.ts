@@ -230,7 +230,7 @@ export function loadSession(storageKey = SESSION_STORAGE_KEY): TableSession | nu
   try {
     raw = globalThis.localStorage.getItem(storageKey)
   } catch {
-    throw new Error('无法读取本地存档。请允许浏览器使用本地存储后再试。')
+    throw new Error('Allow browser storage to load the game.')
   }
   if (raw === null) return null
 
@@ -238,7 +238,7 @@ export function loadSession(storageKey = SESSION_STORAGE_KEY): TableSession | nu
   try {
     parsed = JSON.parse(raw)
   } catch {
-    throw new Error('本地存档无法读取，原始数据已保留。')
+    throw new Error('Cannot load game. Original data retained.')
   }
   if (isObject(parsed)) {
     // 旧版没有棋盘位置或地产归属。保留已有账户和流水，棋子从起点开始。
@@ -247,24 +247,24 @@ export function loadSession(storageKey = SESSION_STORAGE_KEY): TableSession | nu
     if (parsed.version === 2 && isTableSession(parsed.session, false)) return upgradeV2(parsed.session)
     if (parsed.version === SAVE_VERSION && isTableSession(parsed.session, true)) return parsed.session
   }
-  throw new Error('本地存档格式无效或版本不兼容，原始数据已保留。')
+  throw new Error('Invalid or incompatible save. Original data retained.')
 }
 
 export function saveSession(next: TableSession, expected: TableSession | null, storageKey = SESSION_STORAGE_KEY): void {
   const current = loadSession(storageKey)
   // 写入前对照刚读取的存档，避免旧页面覆盖已经保存的进度。
   if (JSON.stringify(current) !== JSON.stringify(expected)) {
-    throw new Error('本地存档已在其他页面更新，请刷新后继续。')
+    throw new Error('Game changed. Refresh to continue.')
   }
 
   const revision = expected && expected.id === next.id ? expected.revision + 1 : 0
   if (next.revision !== revision || !isTableSession(next, true)) {
-    throw new Error('本次操作生成的存档无效，原有存档已保留。')
+    throw new Error('Invalid save. Previous game retained.')
   }
   try {
     globalThis.localStorage.setItem(storageKey, JSON.stringify({ version: SAVE_VERSION, session: next }))
   } catch {
-    throw new Error('无法保存本次操作。请检查浏览器的本地存储空间后重试。')
+    throw new Error('Cannot save. Check local storage space.')
   }
 }
 

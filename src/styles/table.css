@@ -1,5 +1,4 @@
-/* 现代 Bento 桌游指挥台三栏布局与玩家仪表盘。 */
-.table-app { min-height: 100dvh; background: #f1f5f9; }
+.table-app { min-height: 100dvh; background: #f3f6fa; }
 
 .table-topbar {
   position: sticky; top: 0; z-index: 12;
@@ -8,11 +7,12 @@
   border-bottom: 1px solid #e2e8f0;
 }
 .table-header-inner {
-  width: min(1540px, 100%); margin: 0 auto; min-height: 60px;
+  width: min(1540px, 100%); margin: 0 auto; min-height: 64px;
   display: flex; align-items: center; justify-content: space-between;
   gap: 12px; padding: 8px clamp(12px, 2.4vw, 28px);
 }
 .table-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.table-brand-copy { min-width: 0; }
 .table-brand-mark {
   flex: 0 0 38px; display: grid; place-items: center; width: 38px; height: 38px;
   border-radius: 11px;
@@ -20,53 +20,83 @@
   color: #ffffff;
   box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28);
 }
-.table-brand strong { display: block; font-size: .98rem; font-weight: 760; color: #0f172a; line-height: 1.2; }
-.brand-rule-pill {
-  display: inline-flex; align-items: center; gap: 5px; margin-top: 2px;
-  padding: 0; border: 0; background: transparent;
-  color: #64748b; font-size: .74rem; font-weight: 500;
-  max-width: clamp(110px, 18vw, 240px);
-}
-.brand-rule-pill span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.brand-rule-pill:hover { color: #2563eb; }
+.table-brand strong { display: block; font-size: .98rem; font-weight: 760; color: #0f172a; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.brand-rule-name { display: flex; align-items: center; gap: 5px; margin-top: 3px; max-width: 260px; color: #64748b; font-size: .73rem; }
+.brand-rule-name span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .brand-ai-dot { width: 6px; height: 6px; border-radius: 50%; background: #7c3aed; flex: 0 0 auto; }
 
-.table-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 7px; }
-.table-actions .button { min-height: 36px; font-size: .82rem; padding: 6px 11px; }
+.table-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; }
+.table-actions .button { min-height: 40px; padding: 6px 12px; font-size: .82rem; white-space: nowrap; }
 
-.topbar-toggles {
-  display: inline-flex; align-items: center; gap: 4px;
-  padding: 3px; border-radius: 10px; background: #f1f5f9; border: 1px solid #e2e8f0;
+.table-menu { position: relative; }
+.table-menu-trigger { cursor: pointer; list-style: none; }
+.table-menu-trigger::-webkit-details-marker { display: none; }
+.table-menu[open] .table-menu-trigger { color: #1d4ed8; border-color: #bfdbfe; background: #eff6ff; }
+.table-menu-panel {
+  position: absolute; top: calc(100% + 8px); right: 0; width: min(248px, calc(100vw - 20px));
+  max-height: calc(100dvh - 68px); overflow: auto; padding: 6px;
+  background: #fff; border: 1px solid #e2e8f0; border-radius: 13px; box-shadow: var(--shadow-md);
 }
-.toggle-chip {
-  display: inline-flex; align-items: center; gap: 4px;
-  min-height: 28px; padding: 4px 9px; border: 0; border-radius: 7px;
-  background: transparent; color: #475569; font-size: .76rem; font-weight: 660;
-  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+.table-menu-group + .table-menu-group { border-top: 1px solid #e2e8f0; margin-top: 4px; padding-top: 4px; }
+.table-menu-caption { padding: 5px 9px 3px; color: #64748b; font-size: .74rem; font-weight: 650; }
+.table-menu-group > button {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 7px 9px;
+  text-align: left; color: #334155; background: transparent; border: none; border-radius: 8px;
+  font-size: .85rem; font-weight: 600;
 }
-.toggle-chip:hover { color: #0f172a; }
-.toggle-chip[aria-pressed="true"] {
-  background: #2563eb; color: #ffffff;
-  box-shadow: 0 1px 4px rgba(37, 99, 235, 0.3);
-}
+.table-menu-group > button:hover:not(:disabled) { background: #eff6ff; color: #1d4ed8; }
+.table-menu-group > button:focus-visible { outline-offset: -2px; }
+.table-menu-group > button > span { margin-left: auto; color: #64748b; font-size: .74rem; }
+.table-menu-group > button[aria-pressed="true"] > span { color: #1d4ed8; }
 
 .table-frame { width: min(1540px, 100%); margin: 0 auto; padding: 16px clamp(12px, 2.4vw, 28px) 24px; }
 .table-frame > .notice, .table-frame > .save-warning { max-width: 1220px; margin-inline: auto; }
-.table-intro { max-width: 1120px; margin-inline: auto; }
+.table-lobby {
+  display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); align-items: start;
+  gap: 18px; max-width: 940px; margin: clamp(10px, 5vh, 48px) auto 0;
+}
+.table-lobby-setup h1 { font-size: clamp(1.45rem, 3vw, 1.9rem); letter-spacing: -.025em; }
+.table-lobby-actions { display: grid; gap: 8px; }
+.table-lobby-actions .button { justify-content: flex-start; }
+.table-lobby-join {
+  display: flex; align-items: flex-start; gap: 8px; margin-top: 16px; padding-top: 12px;
+  border-top: 1px solid #e2e8f0; color: #475569; font-size: .83rem; line-height: 1.55;
+}
+.table-lobby-join svg { flex: 0 0 auto; color: #2563eb; }
 
-/* 宽敞三栏工作台：玩家仪表盘 | 核心棋盘 | 结算与银行 */
+/* 三栏对局布局 */
 .table-layout {
   display: grid;
-  grid-template-columns: minmax(252px, 290px) minmax(0, min(770px, max(580px, calc(100dvh - 115px)))) minmax(260px, 298px);
+  grid-template-columns: minmax(212px, 244px) minmax(0, min(780px, max(570px, calc(100dvh - 178px)))) minmax(224px, 264px);
+  grid-template-areas: "players board tools";
   gap: clamp(12px, 1.5vw, 22px);
   justify-content: center;
   align-items: start;
 }
 .table-rail { min-width: 0; display: grid; gap: 11px; }
-.rail-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-inline: 2px; }
-.table-rail-title { margin: 0; color: #334155; font-size: .78rem; font-weight: 760; letter-spacing: .04em; }
+.rail-header { display: flex; align-items: center; justify-content: space-between; min-height: 30px; gap: 6px; padding-inline: 2px; }
+.table-rail-title { color: #334155; font-size: .91rem; font-weight: 760; }
 .rail-count { font-size: .72rem; color: #64748b; }
-.table-board-wrap { min-width: 0; }
+.table-board-wrap { grid-area: board; min-width: 0; }
+.table-rail-players { grid-area: players; }
+.table-rail-tools { grid-area: tools; }
+.table-turn {
+  display: flex; align-items: center; gap: 10px; min-height: 56px; max-width: 780px;
+  margin: 0 auto 10px; padding: 8px 12px; border: 1px solid #dbe4ee; border-radius: 13px;
+  background: #fff; box-shadow: var(--shadow-xs);
+}
+.table-turn-dot {
+  display: grid; place-items: center; flex: 0 0 34px; height: 34px;
+  color: #fff; border-radius: 9px; font-weight: 800;
+}
+.table-turn-text { flex: 1; min-width: 0; }
+.table-turn-text h1 { font-size: 1.04rem; color: #0f172a; overflow-wrap: anywhere; }
+.table-turn-text small { display: flex; align-items: center; gap: 3px; color: #64748b; font-size: .74rem; }
+.table-turn-text small svg { flex: 0 0 auto; }
+.table-turn-text small span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.table-turn .button { min-height: 38px; padding: 5px 10px; font-size: .79rem; white-space: nowrap; }
+.table-turn-pending { color: #92400e; background: #fef3c7; border-color: #f59e0b; }
+.table-turn-pending:hover:not(:disabled) { background: #fde68a; }
 
 /* 玩家卡片：清晰层级 + 色组点阵 */
 .table-player-list { display: grid; gap: 10px; }
@@ -165,8 +195,6 @@
 .rail-tools .button { justify-content: flex-start; font-size: .82rem; padding-inline: 11px; }
 .transfer-arrow { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 15; filter: drop-shadow(0 3px 8px rgba(15, 23, 42, 0.25)); }
 
-.table-footer { max-width: 1480px; margin-inline: auto; }
-
 /* 侧滑抽屉 */
 .table-float {
   position: fixed; inset: 0 0 0 auto; height: 100dvh; max-height: none; margin: 0;
@@ -228,33 +256,33 @@
 }
 
 /* 响应式断点 */
-@media (max-width: 1240px) {
-  .table-layout {
-    grid-template-columns: minmax(215px, 248px) minmax(0, min(740px, max(540px, calc(100dvh - 115px)))) minmax(220px, 252px);
-  }
-}
 @media (max-width: 1060px) {
-  .table-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-  .table-board-wrap { grid-column: 1 / -1; grid-row: 1; }
-  .table-rail-players { grid-row: 2; }
-  .table-rail-tools { grid-row: 2; }
+  .table-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "board board" "players tools"; gap: 14px; }
 }
 @media (max-width: 720px) {
-  .table-layout { grid-template-columns: minmax(0, 1fr); }
-  .table-rail-players { grid-row: 2; }
-  .table-rail-tools { grid-row: 3; }
+  .table-lobby { grid-template-columns: minmax(0, 1fr); }
+  .table-layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "board" "players" "tools"; }
   .table-player-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
 }
 @media (max-width: 560px) {
-  .table-header-inner { padding: 8px 10px; gap: 8px; }
-  .table-actions .button { padding-inline: 8px; font-size: .75rem; min-height: 32px; }
+  .table-header-inner { min-height: 57px; padding: 7px 10px; gap: 7px; }
+  .table-brand { gap: 6px; }
+  .table-brand strong { font-size: .9rem; }
+  .table-brand-mark { flex-basis: 31px; width: 31px; height: 31px; border-radius: 8px; }
+  .table-actions { gap: 5px; }
+  .table-actions .button { padding-inline: 7px; font-size: .75rem; }
+  .table-actions .table-join-button { min-width: 40px; }
+  .table-join-button span { display: none; }
   .table-frame { padding: 10px 8px 16px; }
+  .table-turn { gap: 8px; padding: 7px 9px; margin-bottom: 8px; }
   .table-float {
     inset: auto 0 0; width: 100%; height: auto; max-height: 90dvh;
     border-left: none; border-top: 1px solid #cbd5e1; border-radius: 18px 18px 0 0;
     animation: sheet-in 200ms cubic-bezier(.22, .85, .36, 1);
   }
 }
+@media (max-width: 390px) { .table-actions .table-mode-tag { display: none; } }
+@media (max-width: 340px) { .table-brand-mark { display: none; } }
 @keyframes sheet-in { from { opacity: .7; transform: translateY(24px); } to { opacity: 1; transform: translateY(0); } }
 .rules-in-float .content-grid { grid-template-columns: minmax(0, 1fr); margin-top: 0; gap: 12px; }
 .rules-in-float .panel { padding: 14px; box-shadow: none; }
@@ -278,11 +306,6 @@
 .settlement-receipt span { display: inline-flex; align-items: center; gap: 5px; color: #ffffff; }
 .settlement-receipt small { color: #94a3b8; font-size: .75rem; }
 .account-delta { margin-left: 6px; display: inline-block; font-size: .68em; font-weight: 800; animation: balance-pulse .65s ease-out; }
-.table-pending-button {
-  background: #fef3c7; border-color: #f59e0b; color: #92400e;
-  justify-content: space-between; text-align: left; font-weight: 700;
-}
-.table-pending-button:hover:not(:disabled) { background: #fde68a; }
 .rent-input-method { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
 @keyframes settlement-draw { from { stroke-dashoffset: 1; opacity: .3; } to { stroke-dashoffset: 0; opacity: 1; } }
@@ -290,4 +313,13 @@
 @keyframes balance-pulse { from { transform: translateY(4px); opacity: .4; } to { transform: translateY(0); opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
   .settlement-line, .settlement-label, .account-delta, .table-float, .notice-dismissible { animation: none; }
+}
+
+/* 窄屏为钱包、联机和菜单留出空间。 */
+@media (max-width: 520px) {
+  .table-brand .brand-extension { display: none; }
+}
+@media (max-width: 390px) {
+  .table-brand-mark { display: none; }
+  .table-brand strong { font-size: .8rem; }
 }

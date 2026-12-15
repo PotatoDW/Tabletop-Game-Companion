@@ -1,4 +1,4 @@
-/* 现代高清晰棋盘与中央回合指挥中枢。 */
+/* 棋盘随容器等比缩放。 */
 .monopoly-board-shell {
   container-type: inline-size;
   min-width: 0;
@@ -6,31 +6,23 @@
   max-width: 780px;
   margin-inline: auto;
 }
-.monopoly-board-scroll {
-  overflow-x: auto;
-  min-width: 0;
-  width: 100%;
-  border-radius: 20px;
-  padding-bottom: 4px;
-  scrollbar-color: #94a3b8 #e2e8f0;
-}
 .monopoly-board {
   position: relative;
   display: grid;
-  grid-template-columns: 1.2fr repeat(9, minmax(0, 1fr)) 1.2fr;
-  grid-template-rows: 1.2fr repeat(9, minmax(0, 1fr)) 1.2fr;
+  --board-tracks: minmax(0, 1.2fr) repeat(9, minmax(0, 1fr)) minmax(0, 1.2fr);
+  grid-template-columns: var(--board-tracks);
+  grid-template-rows: var(--board-tracks);
   width: 100%;
-  min-width: 560px;
   aspect-ratio: 1;
-  padding: 6px;
-  gap: 3px;
-  border-radius: 18px;
+  padding: clamp(3px, 1cqw, 6px);
+  gap: clamp(1px, .45cqw, 3px);
+  border-radius: clamp(9px, 2.8cqw, 18px);
   background: #cbd5e1;
-  border: 4px solid #0f172a;
+  border: clamp(2px, .6cqw, 4px) solid #0f172a;
   box-shadow: 0 18px 44px rgba(15, 23, 42, 0.14), 0 4px 12px rgba(15, 23, 42, 0.06);
 }
 
-/* 棋盘中央：明快现代指挥中枢 */
+/* 棋盘中央的骰子与牌堆 */
 .board-center {
   position: relative;
   display: grid;
@@ -39,7 +31,7 @@
   isolation: isolate;
   min-width: 0;
   overflow: hidden;
-  border-radius: 12px;
+  border-radius: clamp(6px, 2cqw, 12px);
   background:
     radial-gradient(#cbd5e1 1px, transparent 1px) 0 0 / 18px 18px,
     linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
@@ -51,7 +43,7 @@
   width: 100%;
   height: 100%;
   min-width: 0;
-  padding: clamp(10px, 2.2cqw, 20px);
+  padding: clamp(5px, 2cqw, 18px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -63,35 +55,13 @@
   display: grid;
   gap: clamp(8px, 1.8cqw, 14px);
 }
-.hub-turn-bar {
-  display: flex; align-items: center; gap: 10px;
-  padding: 9px 12px; border-radius: 13px;
-  background: #ffffff; border: 1px solid #e2e8f0;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
-}
-.hub-turn-dot {
-  flex: 0 0 30px; width: 30px; height: 30px; border-radius: 9px;
-  display: grid; place-items: center; color: #ffffff; font-weight: 800; font-size: .85rem;
-}
-.hub-turn-text { min-width: 0; text-align: left; }
-.hub-turn-text strong { display: block; font-size: clamp(.85rem, 2cqw, .98rem); color: #0f172a; }
-.hub-turn-text small { display: block; font-size: clamp(.7rem, 1.5cqw, .78rem); color: #64748b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hub-pending-cta {
-  margin-left: auto; min-height: 32px; padding: 5px 10px; font-size: .76rem;
-  background: #f59e0b; color: #ffffff; border-color: #f59e0b;
-}
-.hub-pending-cta:hover { background: #d97706; }
-.hub-next-btn {
-  margin-left: auto; min-height: 30px; padding: 4px 9px; font-size: .74rem; white-space: nowrap;
-}
-
 /* 快捷掷骰步进面板 */
 .hub-roll-box {
-  display: grid; gap: 8px; padding: clamp(10px, 2cqw, 14px);
+  min-width: 0; display: grid; gap: 7px; padding: clamp(6px, 2cqw, 14px);
   border-radius: 14px; background: #ffffff; border: 1px solid #e2e8f0;
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
 }
-.hub-roll-head { display: grid; gap: 3px; text-align: left; }
+.hub-roll-head { display: grid; min-width: 0; gap: 3px; text-align: left; }
 .hub-roll-head > span { font-size: clamp(.72rem, 1.5cqw, .78rem); font-weight: 700; color: #475569; }
 .hub-roll-preview {
   min-height: 1.35em; font-size: clamp(.72rem, 1.6cqw, .8rem); color: #2563eb;
@@ -101,11 +71,11 @@
 .hub-roll-grid {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: clamp(4px, 1cqw, 7px);
+  gap: clamp(3px, 1cqw, 7px);
 }
 .hub-roll-btn {
-  display: grid; place-items: center;
-  min-height: clamp(30px, 5.2cqw, 38px);
+  display: grid; place-items: center; min-width: 0; padding: 0;
+  min-height: clamp(34px, 5.2cqw, 38px);
   border: 1px solid #cbd5e1; border-radius: 9px;
   background: #f8fafc; color: #0f172a;
   font-size: clamp(.82rem, 1.9cqw, .98rem); font-weight: 780;
@@ -140,6 +110,7 @@
   transition: background-color 120ms ease, box-shadow 120ms ease;
 }
 .monopoly-board .board-tile[data-kind='street'] { padding-top: 8px; }
+.monopoly-board .board-tile[data-kind='street'][data-crowded='true'] { padding-top: 4px; }
 .monopoly-board .board-tile[data-owned='true'] {
   box-shadow: inset 0 0 0 2px var(--tile-owner);
 }
@@ -172,6 +143,7 @@
   height: 6px;
   background: var(--tile-group);
 }
+.board-tile[data-crowded='true'] .board-tile-band { height: 3px; }
 .board-tile-caption {
   display: flex;
   flex-direction: column;
@@ -197,6 +169,7 @@
 }
 .board-tile[data-corner='true'] .board-tile-symbol { font-size: 1.3em; }
 .board-tile[data-occupied='true']:not([data-corner='true']) .board-tile-symbol { display: none; }
+.board-tile[data-crowded='true'] .board-tile-caption { display: none; }
 .board-tile-price {
   color: #64748b;
   font-size: .78em;
@@ -236,6 +209,8 @@
 }
 .board-tile-building[data-hotel='true'] { background: #fee2e2; color: #b91c1c; }
 .board-tile-building[data-mortgaged='true'] { background: #e2e8f0; color: #475569; }
+.board-tile[data-crowded='true'] .board-tile-owner { min-width: 10px; height: 10px; padding: 0 1px; }
+.board-tile[data-crowded='true'] .board-tile-building { padding: 0 1px; }
 
 /* 编号棋子 */
 .board-tokens {
@@ -270,13 +245,6 @@
 .board-token[data-current='true'] {
   box-shadow: 0 0 0 2.5px #0f172a, 0 3px 8px rgba(15, 23, 42, 0.35);
 }
-.board-pan-hint { display: none; }
-@container (max-width: 560px) {
-  .board-pan-hint {
-    display: block; color: #64748b; margin: 5px 0 0; font-size: .74rem; text-align: center;
-  }
-  .monopoly-board .board-tile { font-size: .62rem; }
-}
 
 .board-selection-status {
   margin: 0 0 8px; padding: 6px 12px; border-radius: 9px;
@@ -298,8 +266,11 @@
 .board-token:active { cursor: grabbing; transform: scale(1.18); }
 .board-token:disabled { opacity: 1; cursor: default; }
 .board-token[aria-pressed='true'] { outline: 2px solid #2563eb; outline-offset: 1px; transform: scale(1.16); }
-.board-tokens[data-crowded='true'] { display: grid; grid-template-columns: repeat(3, auto); gap: 1px; }
-.board-tokens[data-crowded='true'] .board-token { width: 15px; height: 15px; }
+.board-tokens[data-compact='true'] { display: grid; grid-template-columns: repeat(3, auto); gap: 1px; }
+.board-tokens[data-compact='true'] .board-token {
+  width: clamp(6px, 2.2cqw, 15px); height: clamp(6px, 2.2cqw, 15px);
+  font-size: clamp(6px, 1.5cqw, 9px);
+}
 .board-movement-arrow {
   position: fixed; inset: 0; width: 100%; height: 100%; z-index: 16; pointer-events: none;
   filter: drop-shadow(0 3px 8px rgba(15, 23, 42, 0.25));
@@ -403,6 +374,39 @@
 .board-card-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .board-card-actions .button { min-height: 34px; font-size: .82rem; padding: 5px 10px; }
 
+@container (max-width: 540px) {
+  .monopoly-board .board-tile { gap: 1px; padding: 1px; border-radius: 4px; }
+  .monopoly-board .board-tile[data-kind='street'] { padding-top: 4px; }
+  .board-tile-band { height: 3px; }
+  .board-tile-price { display: none; }
+  .board-tile[data-owned='true'] .board-tile-name,
+  .board-tile[data-occupied='true'] .board-tile-name { -webkit-line-clamp: 1; }
+  .board-tile-owner { min-width: 10px; height: 10px; padding: 0 1px; border-radius: 3px; }
+  .board-tile[data-crowded='true'] .board-tile-owner { min-width: 8px; height: 8px; }
+  .board-tile-building { padding: 0 1px; border-radius: 3px; }
+  .board-token { width: clamp(10px, 3.1cqw, 17px); height: clamp(10px, 3.1cqw, 17px); border-width: 1px; }
+  .board-token[data-current='true'] { box-shadow: 0 0 0 1px #0f172a; }
+  .board-deck { gap: clamp(3px, 1.3cqw, 8px); padding: clamp(4px, 1.3cqw, 7px); border-radius: 8px; }
+  .board-deck-badge {
+    flex: 0 0 clamp(17px, 4.8cqw, 25px);
+    width: clamp(17px, 4.8cqw, 25px); height: clamp(17px, 4.8cqw, 25px);
+    border-radius: 5px; font-size: .82rem;
+  }
+}
+
+@container (max-width: 410px) {
+  .monopoly-board .board-tile { font-size: clamp(.5rem, 2.4cqw, .62rem); }
+  .board-tile[data-kind='event'] .board-tile-symbol + .board-tile-name,
+  .board-tile[data-kind='railroad'] .board-tile-symbol,
+  .board-tile[data-kind='utility'] .board-tile-symbol,
+  .board-tile[data-occupied='true'] .board-tile-caption,
+  .board-tile[data-crowded='true'] .board-tile-property { display: none; }
+  .monopoly-board .board-tile[data-kind='event'] .board-tile-symbol { font-size: 1.22em; }
+  .board-tile-owner { min-width: 8px; height: 8px; }
+  .board-tile-property, .board-tokens { gap: 1px; }
+  .board-walking-piece { width: clamp(16px, 6cqw, 24px); font-size: .65rem; border-width: 1.5px; }
+}
+
 @keyframes board-reveal {
   from { opacity: .2; transform: translate(-50%, -50%) translate(var(--card-origin-x), var(--card-origin-y)) scale(.55) rotate(var(--card-origin-tilt)); }
   to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
@@ -414,4 +418,13 @@
 @media (prefers-reduced-motion: reduce) {
   .board-card-reveal, .board-card-reveal[data-closing='true'] { animation: none; }
   .board-deck-pair { transition: none; }
+}
+
+/* 小棋盘用格号代替截断的英文地名，点按后显示完整地契。 */
+.board-tile-mini { display: none; }
+.board-tile-name { font-size: .93em; }
+@container (max-width: 540px) {
+  .monopoly-board .board-tile .board-tile-caption .board-tile-name,
+  .monopoly-board .board-tile .board-tile-caption .board-tile-symbol { display: none; }
+  .board-tile-mini { display: block; font-size: 1.1em; font-weight: 750; }
 }

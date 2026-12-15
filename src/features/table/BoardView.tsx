@@ -17,8 +17,22 @@ export const groupColors: Record<StreetGroup, string> = {
 }
 
 const eventSymbols: Record<string, string> = {
-  go: 'GO', 'just-visiting': '狱', 'free-parking': 'P', 'go-to-jail': '↪',
-  chance: '?', 'community-chest': '◇', 'income-tax': '税', 'luxury-tax': '奢',
+  go: 'GO', 'just-visiting': 'Jail', 'free-parking': 'P', 'go-to-jail': '↪',
+  chance: '?', 'community-chest': '◇', 'income-tax': 'Tax', 'luxury-tax': 'Lux',
+}
+
+// 仅缩短棋盘上的标签，读屏、地契与流水继续使用规则包中的完整名称。
+const boardLabels: Record<string, string> = {
+  'Mediterranean Avenue': 'Med. Ave', 'Connecticut Avenue': 'Conn. Ave',
+  'Pennsylvania Avenue': 'Penn. Ave', 'Pennsylvania Railroad': 'Penn. RR',
+  'North Carolina Avenue': 'N. Carolina', 'Community Chest': 'Chest',
+  'Jail / Just Visiting': 'Visiting', 'Reading Railroad': 'Reading RR',
+  'B&O Railroad': 'B&O RR', 'St. Charles Place': 'St. Charles',
+  'Electric Company': 'Electric', 'Go to Jail': 'To Jail',
+}
+
+function boardLabel(name: string) {
+  return boardLabels[name] ?? name.replace(/ Avenue$/, ' Ave').replace(/ Place$/, ' Pl')
 }
 
 type Player = { id: string; name: string; balance: number }
@@ -64,9 +78,9 @@ function coordinates(index: number): CSSProperties {
 }
 
 function eventSymbol(tile: BoardTile) {
-  if (tile.kind === 'event') return eventSymbols[tile.eventId] ?? '·'
-  if (tile.kind === 'railroad') return '轨'
-  if (tile.kind === 'utility') return '电'
+  if (tile.kind === 'event') return eventSymbols[tile.eventId]
+  if (tile.kind === 'railroad') return 'RR'
+  if (tile.kind === 'utility') return 'Util'
   return undefined
 }
 
@@ -114,8 +128,7 @@ function WalkingPiece({ walk, playerIndex }: { walk: Walk; playerIndex: number }
     const overlay = layer.current
     const pawn = piece.current
     const board = overlay?.parentElement
-    const viewport = board?.parentElement
-    if (!overlay || !board || !viewport || !pawn || path.length < 2) return
+    if (!overlay || !board || !pawn || path.length < 2) return
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     const travelMs = Math.max(1, durationMs - Math.min(380, durationMs * .27))
     let points: Point[] = []
@@ -124,7 +137,7 @@ function WalkingPiece({ walk, playerIndex }: { walk: Walk; playerIndex: number }
     const startedAt = performance.now()
 
     function renderPoint() {
-      if (!pawn || !viewport || !points.length) return
+      if (!pawn || !points.length) return
       const progress = reducedMotion ? 1 : Math.max(0, Math.min(1, elapsed / travelMs))
       const offset = progress * (points.length - 1)
       const index = Math.min(points.length - 2, Math.floor(offset))
@@ -135,9 +148,6 @@ function WalkingPiece({ walk, playerIndex }: { walk: Walk; playerIndex: number }
       const y = start.y + (end.y - start.y) * fraction
       pawn.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`
       pawn.dataset.landed = String(progress === 1)
-      const edge = Math.min(55, viewport.clientWidth * .15)
-      if (x < viewport.scrollLeft + edge) viewport.scrollLeft = x - edge
-      if (x > viewport.scrollLeft + viewport.clientWidth - edge) viewport.scrollLeft = x - viewport.clientWidth + edge
     }
 
     function measure() {
@@ -181,25 +191,14 @@ export function BoardView({
   onTile, onMove, movementBlocked = false, blockedMessage, walk, children,
 }: Props) {
   const playerIndices = new Map(players.map((player, index) => [player.id, index]))
-  const scrollArea = useRef<HTMLDivElement>(null)
+  const boardArea = useRef<HTMLDivElement>(null)
   const drag = useRef<Drag | null>(null)
   const frame = useRef(0)
   const suppressClick = useRef('')
   const [selected, setSelected] = useState<string | null>(null)
   const [arrow, setArrow] = useState<Arrow | null>(null)
 
-  useEffect(() => {
-    const area = scrollArea.current
-    if (!area) return
-    const center = () => { area.scrollLeft = (area.scrollWidth - area.clientWidth) / 2 }
-    center()
-    const observer = new ResizeObserver(center)
-    observer.observe(area)
-    return () => {
-      observer.disconnect()
-      cancelAnimationFrame(frame.current)
-    }
-  }, [])
+  useEffect(() => () => cancelAnimationFrame(frame.current), [])
 
   useEffect(() => {
     if (!movementBlocked) return
@@ -212,7 +211,7 @@ export function BoardView({
 
   function updateArrow(current: Drag) {
     const bounds = current.source.getBoundingClientRect()
-    const area = scrollArea.current
+    const area = boardArea.current
     const visible = area?.getBoundingClientRect()
     const start = visible ? {
       x: Math.max(visible.left, Math.min(visible.right, bounds.left + bounds.width / 2)),
@@ -225,19 +224,13 @@ export function BoardView({
   function panNearEdge() {
     frame.current = 0
     const current = drag.current
-    const area = scrollArea.current
-    if (!current?.moved || !area) return
-    const visible = area.getBoundingClientRect()
-    const { x, y } = current.end
-    const dx = edgeVelocity(x, visible.left, visible.right)
-    const dy = edgeVelocity(y, 0, window.innerHeight)
-    if (!dx && !dy) return
+    if (!current?.moved) return
+    const dy = edgeVelocity(current.end.y, 0, window.innerHeight)
+    if (!dy) return
 
-    const previousLeft = area.scrollLeft
     const previousTop = window.scrollY
-    if (dx) area.scrollLeft += dx
-    if (dy) window.scrollBy(0, dy)
-    if (area.scrollLeft !== previousLeft || window.scrollY !== previousTop) {
+    window.scrollBy(0, dy)
+    if (window.scrollY !== previousTop) {
       updateArrow(current)
       frame.current = requestAnimationFrame(panNearEdge)
     }
@@ -277,7 +270,7 @@ export function BoardView({
     if (!current || event.pointerId !== current.pointerId) return
     const end = { x: event.clientX, y: event.clientY }
     const moved = current.moved || Math.hypot(end.x - current.start.x, end.y - current.start.y) >= 7
-    const target = moved ? tileAt(scrollArea.current, end) : undefined
+    const target = moved ? tileAt(boardArea.current, end) : undefined
     cancel(event.pointerId)
     if (!moved) return
     suppressClick.current = current.playerId
@@ -300,7 +293,7 @@ export function BoardView({
   const walkPath = new Set(walk?.path)
 
   return (
-    <section className="monopoly-board-shell" aria-label="游戏棋盘" onKeyDown={event => {
+    <section className="monopoly-board-shell" aria-label="Game board" onKeyDown={event => {
       if (event.key === 'Escape' && (drag.current || selected)) {
         event.stopPropagation()
         cancel()
@@ -309,113 +302,112 @@ export function BoardView({
     }}>
       {(selectedPlayer || blockedMessage || walk) && <p className="board-selection-status" role="status">
         {walk && walkingPlayerIndex !== undefined && walkDestination !== undefined
-          ? `正在演示 ${players[walkingPlayerIndex].name} 移动到「${board[walkDestination]?.name ?? '目标格'}」`
+          ? `Demo ${players[walkingPlayerIndex].name} moves to “${board[walkDestination]?.name ?? 'Target'}”`
           : selectedPlayer
-          ? `已选中 ${selectedPlayer.name} 的棋子，点击任意目标格即可移动（Esc 取消）`
+          ? `Selected ${selectedPlayer.name}. Choose a space or press Esc to cancel.`
           : blockedMessage}
       </p>}
-      <div ref={scrollArea} className="monopoly-board-scroll">
-        <div className="monopoly-board">
-          <div className="board-center">
-            <div className="board-center-content">{children}</div>
-          </div>
-          {board.map((tile, index) => {
-            const property = properties[tile.id]
-            const ownerIndex = property ? playerIndices.get(property.ownerId) : undefined
-            const owner = ownerIndex === undefined ? undefined : players[ownerIndex]
-            const occupants = players.filter(player => positions[player.id] === index)
-            const isActive = occupants.some(player => player.id === activePlayerId)
-            const symbol = eventSymbol(tile)
-            const buildingLabel = property?.buildings === 5 ? '酒店'
-              : property?.buildings ? `${property.buildings} 栋房屋` : '无建筑'
-            const description = [
-              `第 ${index + 1} 格 ${tile.name}`,
-              tile.kind !== 'event' && (owner ? `归 ${owner.name} · ${buildingLabel}` : `无主 · ¤ ${tile.price}`),
-              property?.mortgaged && '已抵押',
-              occupants.length > 0 && `${occupants.map(player => player.name).join('、')}在此`,
-            ].filter(Boolean).join('，')
-            const style = {
-              ...coordinates(index),
-              '--tile-group': tile.kind === 'street' ? groupColors[tile.group] : undefined,
-              '--tile-owner': ownerIndex === undefined ? undefined : playerColor(ownerIndex),
-            } as CSSProperties
-
-            return (
-              <div className="board-tile"
-                data-board-index={index}
-                data-kind={tile.kind}
-                data-event={tile.kind === 'event' ? tile.eventId : undefined}
-                data-corner={index % 10 === 0}
-                data-owned={!!owner}
-                data-active={isActive}
-                data-occupied={occupants.length > 0}
-                data-mortgaged={property?.mortgaged || undefined}
-                data-drop-target={arrow?.target === index || undefined}
-                data-preview-target={previewIndex === index || undefined}
-                data-walk-trail={walkPath.has(index) || undefined}
-                data-walk-destination={walkDestination === index || undefined}
-                key={tile.id}
-                style={style}
-              >
-                <button type="button" className="board-tile-inspect"
-                  aria-label={description}
-                  title={description}
-                  onClick={() => chooseTile(index)}
-                />
-                {tile.kind === 'street' && <span className="board-tile-band" aria-hidden="true" />}
-                <span className="board-tile-caption" aria-hidden="true">
-                  {symbol && <span className="board-tile-symbol">{symbol}</span>}
-                  <span className="board-tile-name">{tile.name}</span>
-                </span>
-                {tile.kind !== 'event' && (owner ? (
-                  <span className="board-tile-property" aria-hidden="true">
-                    <span className="board-tile-owner" title={`归 ${owner.name}`}>{(ownerIndex ?? 0) + 1}</span>
-                    {property?.mortgaged
-                      ? <span className="board-tile-building" data-mortgaged="true">押</span>
-                      : property?.buildings
-                        ? <span className="board-tile-building" data-hotel={property.buildings === 5}>{property.buildings === 5 ? '酒' : `${property.buildings}屋`}</span>
-                        : null}
-                  </span>
-                ) : <span className="board-tile-price" aria-hidden="true">¤{tile.price}</span>)}
-                {occupants.length > 0 && (
-                  <span className="board-tokens" data-crowded={occupants.length > 3}>
-                    {occupants.map(player => {
-                      const playerIndex = playerIndices.get(player.id) ?? 0
-                      return <button
-                        type="button"
-                        key={player.id}
-                        style={{ background: playerColor(playerIndex) }}
-                        className="board-token"
-                        data-piece-id={player.id}
-                        data-current={player.id === activePlayerId}
-                        data-walking={walk?.playerId === player.id || undefined}
-                        aria-label={`${player.name}棋子，当前位置${tile.name}`}
-                        aria-pressed={selected === player.id}
-                        disabled={movementBlocked}
-                        onPointerDown={event => begin(event, player.id, index)}
-                        onPointerMove={move}
-                        onPointerUp={finish}
-                        onPointerCancel={event => cancel(event.pointerId)}
-                        onLostPointerCapture={event => cancel(event.pointerId)}
-                        onClick={event => {
-                          if (event.detail && suppressClick.current === player.id) {
-                            suppressClick.current = ''
-                            return
-                          }
-                          setSelected(previous => previous === player.id ? null : player.id)
-                        }}
-                      >{playerIndex + 1}</button>
-                    })}
-                  </span>
-                )}
-              </div>
-            )
-          })}
-          {walk && walk.path.length > 1 && walkingPlayerIndex !== undefined &&
-            <WalkingPiece key={walk.id} walk={walk} playerIndex={walkingPlayerIndex} />}
+      <div ref={boardArea} className="monopoly-board">
+        <div className="board-center">
+          <div className="board-center-content">{children}</div>
         </div>
+        {board.map((tile, index) => {
+          const property = properties[tile.id]
+          const ownerIndex = property ? playerIndices.get(property.ownerId) : undefined
+          const owner = ownerIndex === undefined ? undefined : players[ownerIndex]
+          const occupants = players.filter(player => positions[player.id] === index)
+          const isActive = occupants.some(player => player.id === activePlayerId)
+          const symbol = eventSymbol(tile)
+          const buildingLabel = property?.buildings === 5 ? 'Hotel'
+            : property?.buildings ? `${property.buildings} ${property.buildings === 1 ? 'house' : 'houses'}` : 'No buildings'
+          const description = [
+            `Space ${index + 1} ${tile.name}`,
+            tile.kind !== 'event' && (owner ? `Owner · ${owner.name} · ${buildingLabel}` : `Unowned · ¤ ${tile.price}`),
+            property?.mortgaged && 'Mortgaged',
+            occupants.length > 0 && `${occupants.map(player => player.name).join(', ')} here`,
+          ].filter(Boolean).join(', ')
+          const style = {
+            ...coordinates(index),
+            '--tile-group': tile.kind === 'street' ? groupColors[tile.group] : undefined,
+            '--tile-owner': ownerIndex === undefined ? undefined : playerColor(ownerIndex),
+          } as CSSProperties
+
+          return (
+            <div className="board-tile"
+              data-board-index={index}
+              data-kind={tile.kind}
+              data-event={tile.kind === 'event' ? tile.eventId : undefined}
+              data-corner={index % 10 === 0}
+              data-owned={!!owner}
+              data-active={isActive}
+              data-occupied={occupants.length > 0}
+              data-crowded={occupants.length > 3 || undefined}
+              data-mortgaged={property?.mortgaged || undefined}
+              data-drop-target={arrow?.target === index || undefined}
+              data-preview-target={previewIndex === index || undefined}
+              data-walk-trail={walkPath.has(index) || undefined}
+              data-walk-destination={walkDestination === index || undefined}
+              key={tile.id}
+              style={style}
+            >
+              <button type="button" className="board-tile-inspect"
+                aria-label={description}
+                title={description}
+                onClick={() => chooseTile(index)}
+              />
+              {tile.kind === 'street' && <span className="board-tile-band" aria-hidden="true" />}
+              <span className="board-tile-caption" aria-hidden="true">
+                {symbol && <span className="board-tile-symbol">{symbol}</span>}
+                <span className="board-tile-name">{boardLabel(tile.name)}</span>
+                <span className="board-tile-mini">{tile.kind === 'event' ? (symbol || index + 1) : index + 1}</span>
+              </span>
+              {tile.kind !== 'event' && (owner ? (
+                <span className="board-tile-property" aria-hidden="true">
+                  <span className="board-tile-owner" title={`Owner · ${owner.name}`}>{(ownerIndex ?? 0) + 1}</span>
+                  {property?.mortgaged
+                    ? <span className="board-tile-building" data-mortgaged="true">M</span>
+                    : property?.buildings
+                      ? <span className="board-tile-building" data-hotel={property.buildings === 5}>{property.buildings === 5 ? 'Hotel' : `${property.buildings} ${property.buildings === 1 ? 'house' : 'houses'}`}</span>
+                      : null}
+                </span>
+              ) : <span className="board-tile-price" aria-hidden="true">¤{tile.price}</span>)}
+              {occupants.length > 0 && (
+                <span className="board-tokens" data-compact={occupants.length > 2 || undefined}>
+                  {occupants.map(player => {
+                    const playerIndex = playerIndices.get(player.id) ?? 0
+                    return <button
+                      type="button"
+                      key={player.id}
+                      style={{ background: playerColor(playerIndex) }}
+                      className="board-token"
+                      data-piece-id={player.id}
+                      data-current={player.id === activePlayerId}
+                      data-walking={walk?.playerId === player.id || undefined}
+                      aria-label={`${player.name} token at ${tile.name}`}
+                      aria-pressed={selected === player.id}
+                      disabled={movementBlocked}
+                      onPointerDown={event => begin(event, player.id, index)}
+                      onPointerMove={move}
+                      onPointerUp={finish}
+                      onPointerCancel={event => cancel(event.pointerId)}
+                      onLostPointerCapture={event => cancel(event.pointerId)}
+                      onClick={event => {
+                        if (event.detail && suppressClick.current === player.id) {
+                          suppressClick.current = ''
+                          return
+                        }
+                        setSelected(previous => previous === player.id ? null : player.id)
+                      }}
+                    >{playerIndex + 1}</button>
+                  })}
+                </span>
+              )}
+            </div>
+          )
+        })}
+        {walk && walk.path.length > 1 && walkingPlayerIndex !== undefined &&
+          <WalkingPiece key={walk.id} walk={walk} playerIndex={walkingPlayerIndex} />}
       </div>
-      <p className="board-pan-hint">向两侧滑动查看整张棋盘</p>
       {arrow && <MovementArrow arrow={arrow} />}
     </section>
   )

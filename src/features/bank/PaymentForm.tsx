@@ -12,13 +12,13 @@ type PaymentFormProps = {
 }
 
 const MODES: ReadonlyArray<{ value: Mode; label: string }> = [
-  { value: 'transfer', label: '玩家转账' },
-  { value: 'income', label: '银行发放' },
-  { value: 'expense', label: '向银行付款' },
+  { value: 'transfer', label: 'Transfer' },
+  { value: 'income', label: 'Bank payout' },
+  { value: 'expense', label: 'Pay bank' },
 ]
 
 const QUICK_AMOUNTS = [20, 50, 100, 200, 500]
-const formatAmount = new Intl.NumberFormat('zh-CN')
+const formatAmount = new Intl.NumberFormat('en-GB')
 
 export function PaymentForm({ session, onPay, initial }: PaymentFormProps) {
   const id = useId()
@@ -34,8 +34,8 @@ export function PaymentForm({ session, onPay, initial }: PaymentFormProps) {
   const payer = players.find((player) => player.id === fromId) ?? players[0]
   const payees = mode === 'transfer' ? players.filter((player) => player.id !== payer?.id) : players
   const payee = payees.find((player) => player.id === toId) ?? payees[0]
-  const payerName = mode === 'income' ? '银行' : payer?.name
-  const payeeName = mode === 'expense' ? '银行' : payee?.name
+  const payerName = mode === 'income' ? 'Bank' : payer?.name
+  const payeeName = mode === 'expense' ? 'Bank' : payee?.name
   const amountText = amount.trim()
   const value = Number(amountText)
   const validAmount = /^\d+$/.test(amountText) && Number.isSafeInteger(value) && value > 0
@@ -53,15 +53,15 @@ export function PaymentForm({ session, onPay, initial }: PaymentFormProps) {
     const from = mode === 'income' ? BANK : payer?.id
     const to = mode === 'expense' ? BANK : payee?.id
     if (!from || !to || from === to) {
-      setError('请选择不同的付款人和收款人。')
+      setError('Choose different accounts.')
       return
     }
     if (!validAmount) {
-      setError('金额必须是大于零的整数。')
+      setError('Enter a positive whole number.')
       return
     }
     if (insufficient) {
-      setError(`${payer.name} 的余额不足。`)
+      setError(`${payer.name} has insufficient funds.`)
       return
     }
 
@@ -73,13 +73,13 @@ export function PaymentForm({ session, onPay, initial }: PaymentFormProps) {
       setNote('')
     } catch (cause) {
       submitted.current = false
-      setError(cause instanceof Error ? cause.message : '付款未成功，请重试。')
+      setError(cause instanceof Error ? cause.message : 'Payment failed. Try again.')
     }
   }
 
   return (
     <form className="payment-form" onSubmit={submit} noValidate>
-      <div className="segmented" role="group" aria-label="付款类型">
+      <div className="segmented" role="group" aria-label="Payment type">
         {MODES.map(({ value: nextMode, label }) => (
           <button key={nextMode} type="button" aria-pressed={mode === nextMode} onClick={() => {
             if (mode === nextMode) return
@@ -91,9 +91,9 @@ export function PaymentForm({ session, onPay, initial }: PaymentFormProps) {
 
       <div className="field-row">
         <label className="field" htmlFor={`${id}-payer`}>
-          <span>付款人</span>
+          <span>From</span>
           {mode === 'income'
-            ? <input id={`${id}-payer`} value="银行" readOnly />
+            ? <input id={`${id}-payer`} value="Bank" readOnly />
             : <select id={`${id}-payer`} value={payer?.id ?? ''} onChange={(event) => {
               setFromId(event.target.value)
               edit()
@@ -104,9 +104,9 @@ export function PaymentForm({ session, onPay, initial }: PaymentFormProps) {
             </select>}
         </label>
         <label className="field" htmlFor={`${id}-payee`}>
-          <span>收款人</span>
+          <span>To</span>
           {mode === 'expense'
-            ? <input id={`${id}-payee`} value="银行" readOnly />
+            ? <input id={`${id}-payee`} value="Bank" readOnly />
             : <select id={`${id}-payee`} value={payee?.id ?? ''} onChange={(event) => {
               setToId(event.target.value)
               edit()
@@ -117,13 +117,13 @@ export function PaymentForm({ session, onPay, initial }: PaymentFormProps) {
       </div>
 
       <label className="field" htmlFor={`${id}-amount`}>
-        <span>金额</span>
-        <input id={`${id}-amount`} inputMode="numeric" placeholder="输入游戏币金额" value={amount} onChange={(event) => {
+        <span>Amount</span>
+        <input id={`${id}-amount`} inputMode="numeric" placeholder="Enter amount" value={amount} onChange={(event) => {
           setAmount(event.target.value)
           edit()
         }} />
       </label>
-      <div className="quick-amounts" role="group" aria-label="快捷金额">
+      <div className="quick-amounts" role="group" aria-label="Quick amounts">
         {QUICK_AMOUNTS.map((preset) => (
           <button key={preset} type="button" className="button button-secondary" aria-pressed={validAmount && preset === value} onClick={() => {
             setAmount(String(preset))
@@ -134,28 +134,28 @@ export function PaymentForm({ session, onPay, initial }: PaymentFormProps) {
           <button type="button" className="button button-secondary" aria-pressed={validAmount && value === payer.balance} onClick={() => {
             setAmount(String(payer.balance))
             edit()
-          }}>全部余额 ({formatAmount.format(payer.balance)})</button>
+          }}>All ({formatAmount.format(payer.balance)})</button>
         )}
       </div>
 
       <label className="field" htmlFor={`${id}-note`}>
-        <span>备注 <span className="muted">选填</span></span>
-        <input id={`${id}-note`} maxLength={MAX_PAYMENT_NOTE_LENGTH} value={note} placeholder="例如：地租、税费" onChange={(event) => {
+        <span>Note <span className="muted">Optional</span></span>
+        <input id={`${id}-note`} maxLength={MAX_PAYMENT_NOTE_LENGTH} value={note} placeholder="Rent, tax, etc." onChange={(event) => {
           setNote(event.target.value)
           edit()
         }} />
       </label>
 
       <div className="form-summary" aria-live="polite">
-        <span className="eyebrow">付款预览</span>
+        <span className="eyebrow">Payment preview</span>
         {validAmount && payerName && payeeName
-          ? <strong>{payerName} → {payeeName} · {formatAmount.format(value)} 游戏币</strong>
-          : <span className="muted">选择账户并输入金额，即可核对付款。</span>}
+          ? <strong>{payerName} → {payeeName} · {formatAmount.format(value)} credits</strong>
+          : <span className="muted">Select accounts and enter the amount.</span>}
       </div>
       {error ? <p className="form-error" role="alert">{error}</p>
-        : insufficient && <p className="form-error" role="status">{payer.name} 的余额为 {formatAmount.format(payer.balance)}，不足以支付这笔款项。</p>}
+        : insufficient && <p className="form-error" role="status">{payer.name} has {formatAmount.format(payer.balance)} and cannot cover this payment.</p>}
       <div className="form-actions">
-        <button className="button button-primary" type="submit" disabled={submitted.current}>确认付款</button>
+        <button className="button button-primary" type="submit" disabled={submitted.current}>Confirm payment</button>
       </div>
     </form>
   )

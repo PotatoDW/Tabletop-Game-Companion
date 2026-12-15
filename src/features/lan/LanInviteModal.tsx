@@ -14,7 +14,7 @@ function QrSvg({ value }: { value: string }) {
     try { return encodeQrMatrix(value) }
     catch { return null }
   }, [value])
-  if (!matrix) return <p className="muted">无法为此地址生成二维码。</p>
+  if (!matrix) return <p className="muted">Cannot generate QR code.</p>
   const size = matrix.length
   const margin = 3
   const viewBox = size + margin * 2
@@ -24,7 +24,7 @@ function QrSvg({ value }: { value: string }) {
       if (matrix[r][c]) paths.push(`M${c + margin},${r + margin}h1v1h-1z`)
     }
   }
-  return <svg className="lan-qr-svg" viewBox={`0 0 ${viewBox} ${viewBox}`} role="img" aria-label={`扫码加入：${value}`}>
+  return <svg className="lan-qr-svg" viewBox={`0 0 ${viewBox} ${viewBox}`} role="img" aria-label={`Scan to join ${value}`}>
     <rect width={viewBox} height={viewBox} fill="#ffffff" rx="2" />
     <path d={paths.join('')} fill="#0f172a" />
   </svg>
@@ -53,7 +53,7 @@ export function LanInvitePanel({ connectedClients, isMobileView, onToggleView }:
         setInfo(data)
         setSelectedUrl(prev => (prev && data.urls.includes(prev)) ? prev : data.primaryUrl)
       })
-      .catch(() => { if (active) setError('未检测到本机联机服务，请通过启动脚本或 npm run dev 启动。') })
+      .catch(() => { if (active) setError('Start the app with the launcher or npm run dev.') })
     return () => { active = false }
   }, [refreshTick])
 
@@ -72,42 +72,42 @@ export function LanInvitePanel({ connectedClients, isMobileView, onToggleView }:
     <div className="lan-live-banner">
       <span className="lan-live-dot" />
       <div>
-        <strong>局域网多手机实时同步已开启</strong>
-        <small>当前在线设备：{Math.max(1, connectedClients)} 台 · 同一 Wi-Fi 或热点下零延迟同步</small>
+        <strong>Local sync is on</strong>
+        <small>Connected devices · {Math.max(1, connectedClients)} · Same Wi-Fi or hotspot</small>
       </div>
     </div>
 
     {error && <p className="form-error">{error}</p>}
-    {onlyLocalhost && <p className="save-warning">当前未检测到局域网 Wi-Fi IP，手机暂时无法访问 127.0.0.1。请让电脑连接 Wi-Fi 或连上手机热点后再重新打开此弹窗。</p>}
+    {onlyLocalhost && <p className="save-warning">Connect the computer to Wi-Fi or a hotspot, then reopen this panel. Phones cannot reach 127.0.0.1.</p>}
 
     <div className="lan-qr-card">
       <QrSvg value={targetUrl} />
       <p className="lan-qr-url"><code>{targetUrl}</code></p>
       <div className="form-actions">
         <button type="button" className="button button-primary" onClick={copyUrl}>
-          <Icon name="copy" size={15} /> {copied ? '已复制链接' : '复制联机链接'}
+          <Icon name="copy" size={15} /> {copied ? 'Link copied' : 'Copy invite link'}
         </button>
         <button type="button" className="button button-secondary" onClick={onToggleView}>
           <Icon name={isMobileView ? 'monitor' : 'smartphone'} size={15} />
-          {isMobileView ? '切换为桌面全景看板' : '本机预览手机端视图'}
+          {isMobileView ? 'Open board' : 'Preview wallet'}
         </button>
         <button type="button" className="button button-secondary" onClick={() => setRefreshTick(t => t + 1)}>
-          刷新局域网 IP
+          Refresh addresses
         </button>
       </div>
     </div>
 
     {info && info.urls.length > 1 && <label className="field">
-      <span>切换网卡地址（如扫码打不开可换一个）</span>
+      <span>Try another address if the link fails</span>
       <select value={targetUrl} onChange={event => setSelectedUrl(event.target.value)}>
         {info.urls.map(url => <option key={url} value={url}>{url}</option>)}
       </select>
     </label>}
 
     <ol className="steps lan-steps">
-      <li><span>01</span><div><strong>连入同一网络</strong><p>所有玩家手机与这台主机连接同一个 Wi-Fi，或者用一台手机开热点大家连进来。</p></div></li>
-      <li><span>02</span><div><strong>微信/相机扫码直达</strong><p>手机扫码后自动进入专属「电子钱包 + 步进 + 地契卡夹」竖屏界面，无需下载 App。</p></div></li>
-      <li><span>03</span><div><strong>各自认领角色</strong><p>每人点选自己对应的玩家编号，各自操作自己的回合、建房、抵押与转账，本局自定义规则包也会自动同步。</p></div></li>
+      <li><span>01</span><div><strong>Join the network</strong><p>Connect all devices to the same Wi-Fi or hotspot.</p></div></li>
+      <li><span>02</span><div><strong>Scan the code</strong><p>Open the link in your phone browser. No installation required.</p></div></li>
+      <li><span>03</span><div><strong>Choose a player</strong><p>Select your player to move, build, mortgage and transfer money. Rules sync automatically.</p></div></li>
     </ol>
   </div>
 }

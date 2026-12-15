@@ -18,8 +18,8 @@ type AddField = NumberField | TileField
 function toDataUrl(file: File) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
-    reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('无法读取照片。'))
-    reader.onerror = () => reject(new Error('无法读取照片。'))
+    reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Cannot read photo.'))
+    reader.onerror = () => reject(new Error('Cannot read photo.'))
     reader.readAsDataURL(file)
   })
 }
@@ -59,7 +59,7 @@ function ManualAddRow({ onAdd }: { onAdd: (change: RuleChange) => void }) {
     setAddError('')
     const trimmed = amount.trim()
     if (!/^\d+$/.test(trimmed)) {
-      setAddError('请输入有效的非负整数金额。')
+      setAddError('Enter a non-negative whole number.')
       return
     }
     try {
@@ -67,42 +67,42 @@ function ManualAddRow({ onAdd }: { onAdd: (change: RuleChange) => void }) {
         ? { field, tileId: effectiveTileId, value: Number(trimmed) }
         : { field, value: Number(trimmed) })
       if (parsed.value === currentDefault) {
-        setAddError(`该数值与经典版原值（${currentDefault}）相同，无需重复添加。`)
+        setAddError(`Already matches the classic value (${currentDefault}).`)
         return
       }
       onAdd(parsed)
       setAmount('')
     } catch (failure) {
-      setAddError(failure instanceof Error ? failure.message : '无法添加该项规则。')
+      setAddError(failure instanceof Error ? failure.message : 'Cannot add rule.')
     }
   }
 
   return <div className="rule-manual-add">
-    <p className="eyebrow">添加或补充规则项</p>
+    <p className="eyebrow">Add a rule</p>
     <div className="rule-add-grid">
-      <label className="field"><span>规则类型</span>
+      <label className="field"><span>Rule type</span>
         <select value={field} onChange={event => { setField(event.target.value as AddField); setAddError('') }}>
-          <optgroup label="全局规则">
+          <optgroup label="General">
             {globalFieldOptions.map(opt => <option key={opt.field} value={opt.field}>{opt.label}</option>)}
           </optgroup>
-          <optgroup label="棋盘地块">
+          <optgroup label="Properties">
             {tileFieldOptions.map(opt => <option key={opt.field} value={opt.field}>{opt.label}</option>)}
           </optgroup>
         </select>
       </label>
-      {needsTile && <label className="field"><span>对应地块</span>
+      {needsTile && <label className="field"><span>Property</span>
         <select value={effectiveTileId} onChange={event => { setTileId(event.target.value); setAddError('') }}>
           {tileList.map(tile => <option key={tile.id} value={tile.id}>{tile.name}</option>)}
         </select>
       </label>}
-      <label className="field"><span>新金额（原值 {currentDefault.toLocaleString('zh-CN')}）</span>
+      <label className="field"><span>New amount (original {currentDefault.toLocaleString('en-GB')})</span>
         <input inputMode="numeric" value={amount} placeholder={String(currentDefault)}
           onChange={event => { setAmount(event.target.value); setAddError('') }} />
       </label>
     </div>
     {addError && <p className="form-error" role="alert">{addError}</p>}
     <button type="button" className="button button-secondary" onClick={handleAdd}>
-      <Icon name="plus" size={16} /> 加入草稿
+      <Icon name="plus" size={16} /> Add to draft
     </button>
   </div>
 }
@@ -139,7 +139,7 @@ export function RuleLibraryPanel({ library, activePackId, onSave, onDelete }: {
         const data = await response.json() as { configured?: boolean; model?: string; error?: string }
         if (!active) return
         if (data.configured) setApiStatus({ state: 'ready', model: data.model ?? 'deepseek-flash' })
-        else setApiStatus({ state: 'unconfigured', message: data.error || '未检测到 .env.local 中的 DEEPSEEK_API_KEY' })
+        else setApiStatus({ state: 'unconfigured', message: data.error || 'Missing DEEPSEEK_API_KEY in .env.local' })
       })
       .catch(() => { if (active) setApiStatus({ state: 'offline' }) })
     return () => { active = false }
@@ -170,7 +170,7 @@ export function RuleLibraryPanel({ library, activePackId, onSave, onDelete }: {
     if (picked.length > 3 || picked.some(file => !imageTypes.includes(file.type) || file.size > maxPhotoSize)) {
       setPhotos([])
       event.target.value = ''
-      setError('请选择 1–3 张 JPG、PNG 或 WebP 照片，每张不超过 2 MB。')
+      setError('Select 1–3 JPG, PNG or WebP files up to 2 MB each.')
       return
     }
     setPhotos(picked)
@@ -198,7 +198,7 @@ export function RuleLibraryPanel({ library, activePackId, onSave, onDelete }: {
       const result: unknown = await response.json()
       if (!response.ok) {
         const failure = result as { error?: string }
-        throw new Error(failure?.error || '照片识别请求失败。')
+        throw new Error(failure?.error || 'Photo import failed.')
       }
       const next = parseDraft(result, photos.length)
       setEdition(next.edition)
@@ -210,11 +210,11 @@ export function RuleLibraryPanel({ library, activePackId, onSave, onDelete }: {
       setValues(Object.fromEntries(next.changes.map(change => [changeKey(change), String(change.value)])))
       if (!name) {
         const autoName = [next.edition, next.editionName].filter(Boolean).join(' ')
-        setName(autoName ? autoName.slice(0, 40) : '我的桌规')
+        setName(autoName ? autoName.slice(0, 40) : 'House rules')
       }
     } catch (failure) {
-      setError(failure instanceof SyntaxError ? '本机识别接口未启动，请重新打开助手。'
-        : failure instanceof Error ? failure.message : '照片识别请求失败。')
+      setError(failure instanceof SyntaxError ? 'Restart the app to connect to photo import.'
+        : failure instanceof Error ? failure.message : 'Photo import failed.')
     } finally { setBusy(false) }
   }
 
@@ -223,7 +223,7 @@ export function RuleLibraryPanel({ library, activePackId, onSave, onDelete }: {
     setEntries(current => {
       const list = current ?? []
       const exists = list.some(item => changeKey(item) === id)
-      const entry: DraftEntry = { ...change, evidence: '手工录入' }
+      const entry: DraftEntry = { ...change, evidence: 'Manual entry' }
       return exists ? list.map(item => changeKey(item) === id ? entry : item) : [...list, entry]
     })
     setValues(current => ({ ...current, [id]: String(change.value) }))
@@ -248,19 +248,19 @@ export function RuleLibraryPanel({ library, activePackId, onSave, onDelete }: {
       const changes = entries.flatMap(item => {
         const amount = values[changeKey(item)]?.trim()
         if (!amount) return []
-        if (!/^\d+$/.test(amount)) throw new Error('请输入整数金额，留空或移除可跳过该项。')
+        if (!/^\d+$/.test(amount)) throw new Error('Enter whole numbers. Remove or clear values to skip them.')
         const change = parseChange({ ...item, value: Number(amount) })
         return change.value === describeChange(change).before ? [] : [change]
       })
-      if (!changes.length) throw new Error('请保留至少一项与经典版不同的实际修改。')
+      if (!changes.length) throw new Error('Change at least one classic value.')
       const pack = createRulePack(name, changes)
       onSave(pack)
-      setSaved(`「${pack.name}」已保存（含 ${pack.changes.length} 项改动），可在新开一局时选用。`)
+      setSaved(`“${pack.name}” saved (${pack.changes.length} ${pack.changes.length === 1 ? 'change' : 'changes'}). Ready for a new game.`)
       resetDraft()
       setPhotos([])
       setPhotoInputVersion(version => version + 1)
       setName('')
-    } catch (failure) { setError(failure instanceof Error ? failure.message : '规则包无法保存。') }
+    } catch (failure) { setError(failure instanceof Error ? failure.message : 'Cannot save rule pack.') }
   }
 
   async function importPack(event: ChangeEvent<HTMLInputElement>) {
@@ -270,13 +270,13 @@ export function RuleLibraryPanel({ library, activePackId, onSave, onDelete }: {
     setError('')
     setSaved('')
     try {
-      if (file.size > 65_536) throw new Error('规则包文件超过 64 KB。')
+      if (file.size > 65_536) throw new Error('File exceeds 64 KB.')
       const pack = parseRulePack(JSON.parse(await file.text()))
       onSave(pack)
-      setSaved(`「${pack.name}」已导入，可在新开一局时选用。`)
+      setSaved(`“${pack.name}” imported. Ready for a new game.`)
     } catch (failure) {
-      setError(failure instanceof SyntaxError ? '这不是有效的 JSON 文件。'
-        : failure instanceof Error ? failure.message : '规则包导入失败。')
+      setError(failure instanceof SyntaxError ? 'Invalid JSON.'
+        : failure instanceof Error ? failure.message : 'Import failed.')
     }
   }
 
@@ -284,16 +284,16 @@ export function RuleLibraryPanel({ library, activePackId, onSave, onDelete }: {
   const activeEntries = entries ?? []
 
   return <div className="rule-library">
-    <div className="segmented rule-mode-tabs" role="group" aria-label="创建规则包方式">
+    <div className="segmented rule-mode-tabs" role="group" aria-label="Create a pack">
       <button type="button" aria-pressed={mode === 'ai'} onClick={() => { setMode('ai'); setError('') }}>
-        <Icon name="camera" size={15} /> DeepSeek 拍照识别
+        <Icon name="camera" size={15} /> Photo import
       </button>
       <button type="button" aria-pressed={mode === 'manual'} onClick={() => {
         setMode('manual')
         setError('')
         if (entries === null) setEntries([])
       }}>
-        <Icon name="plus" size={15} /> 手动新建规则包
+        <Icon name="plus" size={15} /> Manual setup
       </button>
     </div>
 
@@ -301,32 +301,32 @@ export function RuleLibraryPanel({ library, activePackId, onSave, onDelete }: {
       <div className="rule-status-bar" data-state={apiStatus.state}>
         <span className="rule-status-dot" aria-hidden="true" />
         <div>
-          {apiStatus.state === 'checking' && <span>正在检测本机 DeepSeek 识别接口…</span>}
-          {apiStatus.state === 'ready' && <span><strong>DeepSeek API 已就绪</strong> · 模型 <code>{apiStatus.model}</code></span>}
-          {apiStatus.state === 'unconfigured' && <span><strong>尚未配置 API 密钥</strong> · {apiStatus.message}（可先复制 <code>.env.example</code> 为 <code>.env.local</code>，或切换「手动新建」）</span>}
-          {apiStatus.state === 'offline' && <span><strong>本机识别接口未连接</strong> · 请通过启动脚本或 <code>npm run dev</code> 打开</span>}
+          {apiStatus.state === 'checking' && <span>Checking DeepSeek…</span>}
+          {apiStatus.state === 'ready' && <span><strong>DeepSeek ready</strong> · Model <code>{apiStatus.model}</code></span>}
+          {apiStatus.state === 'unconfigured' && <span><strong>API key missing</strong> · {apiStatus.message} (copy <code>.env.example</code> to <code>.env.local</code> or use Manual setup)</span>}
+          {apiStatus.state === 'offline' && <span><strong>Photo service unavailable</strong> · Use the launcher or <code>npm run dev</code> to start</span>}
         </div>
       </div>
 
-      <h3>拍照识别规则</h3>
-      <p className="muted">上传 1–3 张盒身编号、说明书或地契卡照片（JPG/PNG/WebP，单张 ≤ 2 MB）。AI 会严格按 JSON 契约提取金额并给出原文证据，由你核对后写入规则库。</p>
+      <h3>Import from photos</h3>
+      <p className="muted">Upload 1–3 photos of the box, rules or deeds (JPG, PNG or WebP, up to 2 MB each). Check each suggested value against the printed text before saving.</p>
 
       <label className="photo-dropzone">
         <input key={photoInputVersion} type="file" multiple disabled={busy} accept="image/jpeg,image/png,image/webp" onChange={choosePhotos} />
         <span className="photo-dropzone-icon"><Icon name="camera" size={22} /></span>
-        <strong>点击选择规则照片（最多 3 张）</strong>
-        <small>推荐拍：初始资金/起点说明页、地契卡正面、盒身型号</small>
+        <strong>Select up to 3 photos</strong>
+        <small>Include the starting cash, GO rules, deeds or edition code.</small>
       </label>
 
       {photos.length > 0 && <ul className="photo-preview-grid">
         {photos.map((file, index) => (
           <li className="photo-preview-card" key={`${file.name}-${file.size}-${index}`}>
-            {previews[index] && <img src={previews[index]} alt={`照片 ${index + 1}：${file.name}`} />}
+            {previews[index] && <img src={previews[index]} alt={`Photo ${index + 1} · ${file.name}`} />}
             <div className="photo-preview-meta">
-              <span>照片 {index + 1} · {formatSize(file.size)}</span>
+              <span>Photo {index + 1} · {formatSize(file.size)}</span>
               <small title={file.name}>{file.name}</small>
             </div>
-            <button type="button" className="photo-remove" aria-label={`移除照片 ${index + 1}`} disabled={busy} onClick={() => removePhoto(index)}>×</button>
+            <button type="button" className="photo-remove" aria-label={`Remove photo ${index + 1}`} disabled={busy} onClick={() => removePhoto(index)}>×</button>
           </li>
         ))}
       </ul>}
@@ -334,13 +334,13 @@ export function RuleLibraryPanel({ library, activePackId, onSave, onDelete }: {
       <div className="form-actions">
         <button type="button" className="button button-primary" disabled={busy || !photos.length || apiStatus.state !== 'ready'} onClick={recognize}>
           <Icon name="sparkles" size={16} />
-          {busy ? 'DeepSeek 正在识图解析…' : '上传并识别规则'}
+          {busy ? 'Reading photos…' : 'Upload and analyse'}
         </button>
       </div>
 
       <details className="rule-schema-details">
-        <summary>查看 API 支持字段与 JSON 返回契约</summary>
-        <p className="muted">支持自动提取 8 类字段：初始资金、起点奖励、所得税、奢侈税、出狱保释金、地产售价、街道基础租金、单栋建房费。所有数值须为非负整数且必须附带照片序号与原文证据，不确定项强制写入 <code>notes</code>。</p>
+        <summary>Supported fields and JSON format</summary>
+        <p className="muted">Starting cash, GO reward, income tax, luxury tax, bail, price, base rent and building cost must be non-negative integers with a photo number and supporting text. Unclear items go in <code>notes</code>.</p>
       </details>
     </section>}
 
@@ -348,70 +348,70 @@ export function RuleLibraryPanel({ library, activePackId, onSave, onDelete }: {
     {saved && <p className="notice" role="status">{saved}</p>}
 
     {showEditor && <form className="rule-import-section" onSubmit={saveDraft}>
-      <h3>{mode === 'ai' ? '核对识别结果与写入' : '配置自定义规则包'}</h3>
+      <h3>{mode === 'ai' ? 'Review suggestions' : 'Custom rule pack'}</h3>
       {mode === 'ai' && (edition || editionName || editionEvidence) && <div className="rule-edition-card">
-        <strong>识别版本：{[edition, editionName].filter(Boolean).join(' · ') || '未标明编号'}</strong>
+        <strong>Edition · {[edition, editionName].filter(Boolean).join(' · ') || 'No edition code'}</strong>
         {editionEvidence && <small>{editionEvidence}</small>}
       </div>}
-      {mode === 'ai' && unchangedCount > 0 && <p className="muted">另有 {unchangedCount} 项识别数值与经典版 C1009 完全一致，已自动隐藏。</p>}
+      {mode === 'ai' && unchangedCount > 0 && <p className="muted">Hidden · {unchangedCount} values match C1009.</p>}
       {notes.length > 0 && <ul className="rule-import-notes">{notes.map((note, index) => <li key={index}>{note}</li>)}</ul>}
 
       {activeEntries.length > 0 ? <div className="rule-candidate-list">
-        <p className="muted">请逐项核对金额，可直接微调；留空或移除可跳过该项。</p>
+        <p className="muted">Check each amount. Edit, clear or remove it as needed.</p>
         {activeEntries.map(change => {
           const id = changeKey(change)
           const info = describeChange(change)
           return <div className="rule-candidate" key={id}>
             <div className="rule-candidate-head">
               <strong>{info.label}</strong>
-              <span className="rule-diff-pill">原值 ¤ {info.before.toLocaleString('zh-CN')}</span>
-              <button type="button" className="rule-candidate-remove" aria-label={`移除${info.label}`} onClick={() => removeDraftEntry(id)}>移除</button>
+              <span className="rule-diff-pill">Original ¤ {info.before.toLocaleString('en-GB')}</span>
+              <button type="button" className="rule-candidate-remove" aria-label={`Remove${info.label}`} onClick={() => removeDraftEntry(id)}>Remove</button>
             </div>
-            <input inputMode="numeric" aria-label={`${info.label}新金额`} value={values[id] ?? ''}
+            <input inputMode="numeric" aria-label={`${info.label} new amount`} value={values[id] ?? ''}
               onChange={event => setValues(current => ({ ...current, [id]: event.target.value }))} />
-            <small>{change.photo ? `照片 ${change.photo}（${photos[change.photo - 1]?.name ?? '已上传'}） · ` : ''}{change.evidence}</small>
+            <small>{change.photo ? `Photo ${change.photo} (${photos[change.photo - 1]?.name ?? 'Uploaded '}) · ` : ''}{change.evidence}</small>
           </div>
         })}
-      </div> : <p className="muted">{mode === 'ai' ? '照片中未检测到与 C1009 不同的数值，你可以换一张更清晰的照片，或在下方手动补充规则项。' : '在下方添加至少 1 项与经典版不同的规则修改，即可保存为新规则包。'}</p>}
+      </div> : <p className="muted">{mode === 'ai' ? 'No differences from C1009 found. Try a clearer photo or add a rule below.' : 'Change at least one classic value to create a new pack.'}</p>}
 
       <ManualAddRow onAdd={addEntryToDraft} />
 
       {activeEntries.length > 0 && <>
-        <label className="field"><span>规则包名称</span>
-          <input value={name} maxLength={40} placeholder="例如：家规双倍起点版 / 2024 中文版" onChange={event => setName(event.target.value)} required />
+        <label className="field"><span>Pack name</span>
+          <input value={name} maxLength={40} placeholder="Example · GO 300" onChange={event => setName(event.target.value)} required />
         </label>
         <label className="rule-base-check"><input type="checkbox" checked={confirmedBase} onChange={event => setConfirmedBase(event.target.checked)} />
-          <span>我已核对以上改动，确认其余棋盘格、卡牌与规则沿用美式经典版 C1009。</span></label>
-        <button type="submit" className="button button-primary" disabled={!confirmedBase}>写入并保存到本机规则库</button>
+          <span>I have checked the changes. Other spaces, cards and rules follow US Classic C1009.</span></label>
+        <button type="submit" className="button button-primary" disabled={!confirmedBase}>Save to library</button>
       </>}
     </form>}
 
     <section className="rule-import-section">
-      <h3>本机规则库（{library.length}）</h3>
-      <p className="muted">开局时可选择任意已保存规则包；同一对局会锁定开局时的版本，互不影响。</p>
+      <h3>Saved packs ({library.length})</h3>
+      <p className="muted">Select a pack when starting a game. Existing games keep their rules.</p>
       {library.length > 0 ? <ul className="rule-pack-list">{library.map(pack => {
         const inUse = pack.id === activePackId
         return <li className="rule-pack-item" key={pack.id}>
           <div className="rule-pack-info">
             <div className="rule-pack-title">
               <strong>{pack.name}</strong>
-              {inUse && <span className="rule-inuse-tag">当前对局</span>}
+              {inUse && <span className="rule-inuse-tag">In use</span>}
             </div>
-            <small>包含 {pack.changes.length} 项规则改动：{pack.changes.slice(0, 3).map(c => `${describeChange(c).label}→${c.value}`).join('，')}{pack.changes.length > 3 ? '…' : ''}</small>
+            <small>Includes {pack.changes.length} {pack.changes.length === 1 ? 'change' : 'changes'} · {pack.changes.slice(0, 3).map(c => `${describeChange(c).label}→${c.value}`).join(', ')}{pack.changes.length > 3 ? '…' : ''}</small>
           </div>
           <div className="rule-pack-actions">
             <button type="button" className="button button-secondary" onClick={() => download(pack)}>
-              <Icon name="download" size={14} /> 导出
+              <Icon name="download" size={14} /> Export
             </button>
             <button type="button" className="button button-secondary button-danger" disabled={inUse}
-              title={inUse ? '当前对局正在使用该规则包，无法删除' : '删除此规则包'}
+              title={inUse ? 'Cannot delete the active pack' : 'Delete pack'}
               onClick={() => onDelete(pack)}>
-              <Icon name="trash" size={14} /> 删除
+              <Icon name="trash" size={14} /> Delete
             </button>
           </div>
         </li>
-      })}</ul> : <p className="muted">还没有自定义规则包。可以通过上方拍照识别、手动新建或导入组员的 JSON。</p>}
-      <label className="field"><span>导入规则包 JSON</span>
+      })}</ul> : <p className="muted">No custom packs yet. Add one using photos, manual entry or a JSON file.</p>}
+      <label className="field"><span>Import JSON</span>
         <input type="file" accept=".json,application/json" disabled={busy} onChange={importPack} />
       </label>
     </section>

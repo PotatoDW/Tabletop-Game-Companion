@@ -16,10 +16,10 @@ export type Session = GameState & {
 
 export function newSession(rules: RulePack, names: readonly string[], startingBalance: number): Session {
   if (!Number.isSafeInteger(startingBalance) || startingBalance < 0) {
-    throw new Error('开局资金必须是大于或等于 0 的整数。')
+    throw new Error('Starting cash must be a non-negative integer.')
   }
   if (names.some(name => name.trim().length > MAX_PLAYER_NAME_LENGTH)) {
-    throw new Error(`玩家姓名最多 ${MAX_PLAYER_NAME_LENGTH} 个字符。`)
+    throw new Error(`Name limit · ${MAX_PLAYER_NAME_LENGTH} characters.`)
   }
   const game = createGame({
     ...rules,
@@ -30,18 +30,18 @@ export function newSession(rules: RulePack, names: readonly string[], startingBa
 
 function transferBalances(players: Session['players'], from: string, to: string, amount: number) {
   if (!Number.isSafeInteger(amount) || amount <= 0) {
-    throw new Error('金额必须是大于 0 的整数，且不能超过系统支持的范围。')
+    throw new Error('Enter a valid positive whole amount.')
   }
-  if (from === to) throw new Error('付款方和收款方必须不同。')
+  if (from === to) throw new Error('Choose a different recipient.')
 
   const payer = players.find(player => player.id === from)
   const recipient = players.find(player => player.id === to)
   if ((!payer && from !== BANK) || (!recipient && to !== BANK)) {
-    throw new Error('找不到对应的玩家，请重新选择。')
+    throw new Error('Player not found. Select again.')
   }
-  if (payer && payer.balance < amount) throw new Error(`${payer.name} 的余额不足。`)
+  if (payer && payer.balance < amount) throw new Error(`${payer.name} has insufficient funds.`)
   if (recipient && !Number.isSafeInteger(recipient.balance + amount)) {
-    throw new Error('收款后的余额超出系统支持的范围。')
+    throw new Error('Balance limit exceeded.')
   }
 
   // 所有校验通过后才同时生成付款方和收款方的新余额。
@@ -54,7 +54,7 @@ function transferBalances(players: Session['players'], from: string, to: string,
 
 function nextRevision(session: Session) {
   const revision = session.revision + 1
-  if (!Number.isSafeInteger(revision)) throw new Error('这局的操作次数已达上限。')
+  if (!Number.isSafeInteger(revision)) throw new Error('Game action limit reached.')
   return revision
 }
 
@@ -62,7 +62,7 @@ export function applyPayment(session: Session, payment: Payment): Session {
   const { from, to, amount } = payment
   const note = payment.note.trim()
   if (note.length > MAX_PAYMENT_NOTE_LENGTH) {
-    throw new Error(`备注最多 ${MAX_PAYMENT_NOTE_LENGTH} 个字符。`)
+    throw new Error(`Note limit · ${MAX_PAYMENT_NOTE_LENGTH} characters.`)
   }
   const players = transferBalances(session.players, from, to, amount)
   const entry: LedgerEntry = {
@@ -75,7 +75,7 @@ export function applyPayment(session: Session, payment: Payment): Session {
 
 export function undoPayment(session: Session): Session {
   const entry = session.entries.find(item => item.undoneAt === undefined)
-  if (!entry) throw new Error('当前没有可以撤销的交易。')
+  if (!entry) throw new Error('Nothing to undo.')
   const players = transferBalances(session.players, entry.to, entry.from, entry.amount)
   const undoneAt = new Date().toISOString()
   return {

@@ -43,9 +43,9 @@ export function SettlementArrow({ settlement }: { settlement: Settlement }) {
     }
   }, [entry.from, entry.to])
 
-  const label = `¤ ${entry.amount.toLocaleString('zh-CN')}`
-  const reason = entry.note.trim() || (automatic ? '规则结算' : '自主转账')
-  const heading = `${automatic ? '自动结算' : '已记账'} · ${reason}`
+  const label = `¤ ${entry.amount.toLocaleString('en-GB')}`
+  const reason = entry.note.trim() || (automatic ? 'Settlement' : 'Transfer')
+  const heading = `${automatic ? 'Auto payment' : 'Recorded'} · ${reason}`
   const description = `${fromName} → ${toName}`
   if (!line) return <div className="settlement-receipt" role="status">
     <small>{heading}</small><span><Icon name="arrow" size={18} /> {description}</span><strong>{label}</strong>

@@ -26,28 +26,28 @@ const libraryKey = 'monopoly-companion.rule-library'
 const base = c1009Profile
 const eventFor = { goReward: 'go', incomeTax: 'income-tax', luxuryTax: 'luxury-tax' } as const
 export const globalFieldOptions: readonly { field: NumberField; label: string }[] = [
-  { field: 'startingBalance', label: '每人初始资金' },
-  { field: 'goReward', label: '起点奖励' },
-  { field: 'incomeTax', label: '所得税' },
-  { field: 'luxuryTax', label: '奢侈税' },
-  { field: 'jailReleaseFee', label: '出狱保释金' },
+  { field: 'startingBalance', label: 'Starting cash' },
+  { field: 'goReward', label: 'GO reward' },
+  { field: 'incomeTax', label: 'Income Tax' },
+  { field: 'luxuryTax', label: 'Luxury Tax' },
+  { field: 'jailReleaseFee', label: 'Bail' },
 ]
 export const tileFieldOptions: readonly { field: TileField; label: string; streetOnly: boolean }[] = [
-  { field: 'deedPrice', label: '地产售价', streetOnly: false },
-  { field: 'streetBaseRent', label: '街道基础租金', streetOnly: true },
-  { field: 'buildCost', label: '单栋建房费', streetOnly: true },
+  { field: 'deedPrice', label: 'Purchase price', streetOnly: false },
+  { field: 'streetBaseRent', label: 'Base rent', streetOnly: true },
+  { field: 'buildCost', label: 'Cost per house', streetOnly: true },
 ]
 const fieldNames: Record<NumberField, string> = {
-  startingBalance: '每人初始资金',
-  goReward: '起点奖励',
-  incomeTax: '所得税',
-  luxuryTax: '奢侈税',
-  jailReleaseFee: '出狱保释金',
+  startingBalance: 'Starting cash',
+  goReward: 'GO reward',
+  incomeTax: 'Income Tax',
+  luxuryTax: 'Luxury Tax',
+  jailReleaseFee: 'Bail',
 }
 const tileFieldSuffix: Record<TileField, string> = {
-  deedPrice: '售价',
-  streetBaseRent: '基础租金',
-  buildCost: '建房费',
+  deedPrice: 'Price',
+  streetBaseRent: 'Base rent',
+  buildCost: 'Build cost',
 }
 
 export const supportedDeeds = base.board.flatMap(tile => tile.kind === 'event'
@@ -67,24 +67,24 @@ export function changeKey(change: RuleChange) {
 
 export function parseChange(item: unknown): RuleChange {
   if (!record(item) || typeof item.value !== 'number' || !Number.isSafeInteger(item.value)
-    || item.value < 0 || item.value > maxMoney) throw new Error('金额须为 0 到 1,000,000 的整数。')
+    || item.value < 0 || item.value > maxMoney) throw new Error('Enter an integer from 0 to 1,000,000.')
   const { field, value } = item
   if (field === 'startingBalance' || field === 'goReward' || field === 'incomeTax'
     || field === 'luxuryTax' || field === 'jailReleaseFee') {
     return { field, value }
   }
   if (field !== 'deedPrice' && field !== 'streetBaseRent' && field !== 'buildCost') {
-    throw new Error('这个规则字段暂未支持。')
+    throw new Error('Unsupported field.')
   }
   const tile = base.board.find(candidate => candidate.id === item.tileId)
-  if (!tile || tile.kind === 'event') throw new Error('这处地产不在当前支持的棋盘上。')
+  if (!tile || tile.kind === 'event') throw new Error('Property missing from this board.')
   if (field === 'streetBaseRent' && tile.kind !== 'street') {
-    throw new Error('只有普通街道支持修改基础租金。')
+    throw new Error('Only streets have base rent.')
   }
   if (field === 'buildCost' && (tile.kind !== 'street' || value < 2)) {
-    throw new Error('普通街道的建房费须为至少 2 的整数。')
+    throw new Error('Building cost must be at least 2.')
   }
-  if (field === 'deedPrice' && value === 0) throw new Error('当前版本的地产售价须大于零。')
+  if (field === 'deedPrice' && value === 0) throw new Error('Price must be positive.')
   return { field, value, tileId: tile.id }
 }
 
@@ -94,7 +94,7 @@ export function describeChange(change: RuleChange) {
     const before = change.field === 'deedPrice' && tile.kind !== 'event' ? tile.price
       : change.field === 'streetBaseRent' && tile.kind === 'street' ? tile.rents[0]
       : change.field === 'buildCost' && tile.kind === 'street' ? tile.buildCost : 0
-    return { label: tile.name + tileFieldSuffix[change.field], before }
+    return { label: tile.name + ' · ' + tileFieldSuffix[change.field], before }
   }
   const label = fieldNames[change.field]
   if (change.field === 'startingBalance') return { label, before: base.rules.setup.startingBalance }
@@ -105,7 +105,7 @@ export function describeChange(change: RuleChange) {
 }
 
 export function parseDraft(raw: unknown, photoCount: number) {
-  if (!record(raw) || !Array.isArray(raw.changes) || !Array.isArray(raw.notes)) throw new Error('识别结果缺少规则草稿。')
+  if (!record(raw) || !Array.isArray(raw.changes) || !Array.isArray(raw.notes)) throw new Error('No draft returned.')
   const edition = record(raw.edition) && typeof raw.edition.code === 'string' ? raw.edition.code.trim().slice(0, 36) : ''
   const editionName = record(raw.edition) && typeof raw.edition.name === 'string' ? raw.edition.name.trim().slice(0, 40) : ''
   const editionEvidence = record(raw.edition) && typeof raw.edition.evidence === 'string' ? raw.edition.evidence.trim().slice(0, 160) : ''
@@ -117,19 +117,19 @@ export function parseDraft(raw: unknown, photoCount: number) {
       const change = parseChange(item)
       if (!record(item) || typeof item.photo !== 'number' || !Number.isInteger(item.photo)
         || item.photo < 1 || item.photo > photoCount || typeof item.evidence !== 'string' || !item.evidence.trim()) {
-        throw new Error('部分候选项缺少对应照片或证据，已略过。')
+        throw new Error('Skipped suggestions without photo evidence.')
       }
       const id = changeKey(change)
       const previous = candidates.get(id)
       if (previous && previous.value !== change.value) conflicts.add(id)
       candidates.set(id, { ...change, photo: item.photo, evidence: item.evidence.trim().slice(0, 160) })
     } catch (error) {
-      const message = error instanceof Error ? error.message : '略过了一条无效的候选规则。'
+      const message = error instanceof Error ? error.message : 'Skipped an invalid suggestion.'
       if (!notes.includes(message)) notes.push(message)
     }
   }
   for (const id of conflicts) {
-    notes.push(describeChange(candidates.get(id)!).label + '出现多个金额，请先核对照片。')
+    notes.push(describeChange(candidates.get(id)!).label + ' · Conflicting values. Check the photo.')
     candidates.delete(id)
   }
   const all = [...candidates.values()]
@@ -144,10 +144,10 @@ export function parseRulePack(value: unknown): SavedRulePack {
     || typeof value.name !== 'string' || !value.name.trim() || value.name.trim().length > 40
     || value.baseId !== base.rules.id || value.baseRevision !== base.rules.revision
     || !Array.isArray(value.changes) || value.changes.length < 1 || value.changes.length > maxChanges) {
-    throw new Error('这个规则包的格式或基础版本暂不支持。')
+    throw new Error('Unsupported format or edition.')
   }
   const changes = value.changes.map(parseChange)
-  if (new Set(changes.map(changeKey)).size !== changes.length) throw new Error('同一规则出现了多次，请先核对。')
+  if (new Set(changes.map(changeKey)).size !== changes.length) throw new Error('Check duplicate rules.')
   return {
     schema: 1, id: value.id, revision: 1, name: value.name.trim(),
     baseId: base.rules.id, baseRevision: base.rules.revision, changes,
@@ -165,7 +165,7 @@ export function readLibrary() {
   const contents = localStorage.getItem(libraryKey)
   if (!contents) return []
   const value: unknown = JSON.parse(contents)
-  if (!Array.isArray(value)) throw new Error('无法读取本机规则库。')
+  if (!Array.isArray(value)) throw new Error('Cannot load rule library.')
   return value.map(parseRulePack)
 }
 
@@ -175,7 +175,7 @@ export function storeRulePack(pack: SavedRulePack) {
   const existing = current.find(item => item.id === valid.id)
   // 同一编号不可被不同内容覆盖，保证存档按开局时的版本恢复。
   if (existing && JSON.stringify(existing) !== JSON.stringify(valid)) {
-    throw new Error('同一编号已有不同配置，请保存为新的规则包。')
+    throw new Error('ID already in use. Save as a new pack.')
   }
   if (existing) return current
   const next = [...current, valid]

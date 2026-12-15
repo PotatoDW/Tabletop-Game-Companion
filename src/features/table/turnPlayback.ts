@@ -34,8 +34,8 @@ function cardOf(decks: Decks, draw: DrawnCard): CardDefinition | undefined {
 function paymentText(session: TableSession, entryId: string) {
   const entry = session.entries.find(item => item.id === entryId && !item.undoneAt)
   if (!entry) return undefined
-  const reason = entry.note || '自主转账'
-  return `${reason} · ${accountName(session, entry.from)} → ${accountName(session, entry.to)} · ¤ ${entry.amount.toLocaleString('zh-CN')}`
+  const reason = entry.note || 'Transfer'
+  return `${reason} · ${accountName(session, entry.from)} → ${accountName(session, entry.to)} · ¤ ${entry.amount.toLocaleString('en-GB')}`
 }
 
 export function recentAction(session: TableSession, decks: Decks, playingOperationId?: string) {
@@ -43,7 +43,7 @@ export function recentAction(session: TableSession, decks: Decks, playingOperati
   if (!operation) {
     const entry = session.entries.find(item => !item.undoneAt)
     const legacyText = !playingOperationId && entry ? paymentText(session, entry.id) : undefined
-    return legacyText ? { title: '最近一笔交易', details: [legacyText] } : { title: '新对局已开始', details: [] }
+    return legacyText ? { title: 'Last transaction', details: [legacyText] } : { title: 'Game started', details: [] }
   }
 
   const details: string[] = []
@@ -54,7 +54,7 @@ export function recentAction(session: TableSession, decks: Decks, playingOperati
         if (text) details.push(text)
       } else if (step.kind === 'card') {
         const card = cardOf(decks, step.draw)
-        if (card) details.push(`${step.draw.deck === 'chance' ? '机会' : '公益福利'} · ${card.title} · ${card.description}`)
+        if (card) details.push(`${step.draw.deck === 'chance' ? 'Chance' : 'Community Chest'} · ${card.title} · ${card.description}`)
       }
     }
   } else {

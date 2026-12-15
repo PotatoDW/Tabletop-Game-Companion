@@ -122,7 +122,7 @@ function writeFormat(grid: boolean[][], bits: number) {
 export function encodeQrMatrix(text: string): boolean[][] {
   const bytes = new TextEncoder().encode(text)
   const spec = VERSIONS.find(v => bytes.length + 2 <= v.dataBytes)
-  if (!spec) throw new Error('链接过长，无法生成紧凑二维码。')
+  if (!spec) throw new Error('Link too long for QR code.')
 
   const bits: number[] = []
   const push = (val: number, len: number) => {

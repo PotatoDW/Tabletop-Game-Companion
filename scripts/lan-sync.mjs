@@ -28,13 +28,13 @@ async function ensureLoaded() {
         updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : null,
       }
     }
-  } catch { /* 首次启动尚无持久化文件，忽略。 */ }
+  } catch { /* 首次启动尚无持久化文件, 忽略. */ }
 }
 
 async function persistState() {
   try {
     await writeFile(STATE_FILE, JSON.stringify(state), 'utf8')
-  } catch { /* 写入失败不影响内存同步。 */ }
+  } catch { /* 写入失败不影响内存同步. */ }
 }
 
 export function getLanAddresses(port = 4386) {
@@ -116,24 +116,24 @@ export async function handleLanState(request, response) {
     return sendJson(response, 200, { ...state, connectedClients: clients.size })
   }
   if (request.method !== 'POST') {
-    return sendJson(response, 405, { error: '请使用 GET 或 POST 操作同步状态。' })
+    return sendJson(response, 405, { error: 'Use GET or POST to sync.' })
   }
   let body
   try { body = await readJsonBody(request) }
-  catch { return sendJson(response, 400, { error: '同步数据格式不正确。' }) }
+  catch { return sendJson(response, 400, { error: 'Invalid sync request.' }) }
   if (body === undefined || !body || typeof body !== 'object') {
-    return sendJson(response, 413, { error: '同步数据过大。' })
+    return sendJson(response, 413, { error: 'Sync request too large.' })
   }
 
   const { session, customPack = null, expectedVersion, force = false } = body
   if (!force && typeof expectedVersion === 'number' && expectedVersion !== state.version) {
     return sendJson(response, 409, {
-      error: '其他设备刚刚更新了状态，已为你同步最新进度。',
+      error: 'Another device updated the game. Latest changes loaded.',
       state: { ...state, connectedClients: clients.size },
     })
   }
   if (session !== null && (typeof session !== 'object' || typeof session.id !== 'string')) {
-    return sendJson(response, 400, { error: '对局数据不完整。' })
+    return sendJson(response, 400, { error: 'Incomplete game data.' })
   }
 
   state = {

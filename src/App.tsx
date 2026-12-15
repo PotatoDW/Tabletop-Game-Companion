@@ -9,6 +9,7 @@ import {
 } from './game/table.ts'
 import { loadSession, saveSession, saveSyncedSession, SESSION_STORAGE_KEY } from './storage/session.ts'
 import { Icon } from './components/Icon.tsx'
+import { TableMenu } from './components/TableMenu.tsx'
 import { ConfirmDialog, type Confirmation } from './components/ConfirmDialog.tsx'
 import { SetupForm } from './features/setup/SetupForm.tsx'
 import { PaymentForm } from './features/bank/PaymentForm.tsx'
@@ -93,7 +94,7 @@ function readInitial(demo: boolean, storageKey: string): { session: TableSession
     }
     return { session, error: '' }
   } catch (error) {
-    return { session: null, error: error instanceof Error ? error.message : '无法读取本机存档。' }
+    return { session: null, error: error instanceof Error ? error.message : 'Cannot load the saved game.' }
   }
 }
 
@@ -142,7 +143,7 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
   const { rules, board, decks } = profile ?? c1009Profile
   const setupProfile = useMemo(() => profileOf(library.find(item => item.id === selectedPack)), [library, selectedPack])
   const setupRules = setupProfile.rules
-  const loadError = initial.error || (!profile ? '这局使用的规则包缺失。请打开规则库，导入当时导出的 JSON。' : '')
+  const loadError = initial.error || (!profile ? 'Missing rule pack. Import the original JSON in Rule Library.' : '')
   const [panel, setPanel] = useState<Panel | null>(initial.session?.table.pending ? { kind: 'landing' } : null)
   const [panelError, setPanelError] = useState('')
   const [moveError, setMoveError] = useState('')
@@ -223,10 +224,10 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
         const latestOp = remote.operations[0]
         const prevTopOp = local?.operations[0]?.id
         if (local && local.id === remote.id && latestOp && latestOp.id !== prevTopOp) {
-          setNotice(`实时同步：${latestOp.label}`)
+          setNotice(`Sync · ${latestOp.label}`)
         } else if (local && local.id === remote.id && remote.table.activePlayerId !== local.table.activePlayerId) {
           const nextName = accountName(remote, remote.table.activePlayerId)
-          setNotice(`已切换到「${nextName}」的回合`)
+          setNotice(`Turn passed to ${nextName}`)
         }
         setSession(remote)
         setStale(false)
@@ -295,7 +296,7 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
           if (data.state?.session && saveSyncedSession(data.state.session, storageKey)) {
             lanVersion.current = data.state.version
             setSession(data.state.session)
-            setNotice(data.error || '其他设备刚刚更新了状态，已同步最新进度。')
+            setNotice(data.error || 'Game updated on another device. Changes loaded.')
           }
         }
       })
@@ -303,9 +304,9 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
   }
 
   function commit(next: TableSession, automatic = false, forceLan = false) {
-    if (stale) throw new Error('本局已在其他标签页更新，请刷新后继续。')
+    if (stale) throw new Error('Game changed in another tab. Refresh to continue.')
     if (lanConnected) {
-      if (!saveSyncedSession(next, storageKey)) throw new Error('本次操作生成的存档无效，原有存档已保留。')
+      if (!saveSyncedSession(next, storageKey)) throw new Error('Invalid save. Previous game retained.')
     } else {
       saveSession(next, session, storageKey)
     }
@@ -327,7 +328,7 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
       openPanel(null)
     }
     if (!session) return finish()
-    setConfirmation({ title: '开始新对局？', description: '新对局会替换本机及联机房间的棋盘、玩家和交易流水。', action: '替换并开始', run: finish })
+    setConfirmation({ title: 'Start a new game?', description: 'This replaces the board, players and history for everyone connected.', action: 'Start over', run: finish })
   }
 
   function savePack(pack: SavedRulePack) {
@@ -339,28 +340,28 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
   function askDeletePack(pack: SavedRulePack) {
     if (pack.id === session?.rulePack.id) return
     setConfirmation({
-      title: `删除规则包「${pack.name}」？`,
-      description: '删除后无法在本机恢复，如需留存请先导出 JSON 文件。',
-      action: '确认删除',
+      title: `Delete pack “${pack.name}”?`,
+      description: 'Export the JSON first if you want a copy. This cannot be undone.',
+      action: 'Delete',
       run: () => {
         const next = removeRulePack(pack.id)
         setLibrary(next)
         if (selectedPack === pack.id) setSelectedPack(defaultRules.id)
-        setNotice(`已删除规则包「${pack.name}」。`)
+        setNotice(`Deleted “${pack.name}”.`)
       },
     })
   }
 
   const setupForm = <>
     <div className="rule-pack-row">
-      <label className="field rule-pack-select"><span>对局规则包</span>
+      <label className="field rule-pack-select"><span>Game rules</span>
         <select value={setupRules.id} onChange={event => setSelectedPack(event.target.value)}>
           <option value={defaultRules.id}>{defaultRules.name}</option>
-          {library.map(pack => <option key={pack.id} value={pack.id}>{pack.name}（{pack.changes.length} 项改动）</option>)}
+          {library.map(pack => <option key={pack.id} value={pack.id}>{pack.name} ({pack.changes.length} {pack.changes.length === 1 ? 'change' : 'changes'})</option>)}
         </select>
       </label>
       {!demo && <button type="button" className="button button-secondary rule-pack-manage-btn" onClick={() => openPanel({ kind: 'rule-library' })}>
-        <Icon name="camera" size={16} /> AI 拍照导入
+        <Icon name="camera" size={16} /> Photo import
       </button>}
     </div>
     <SetupForm key={setupRules.id} rules={setupRules} onStart={start} />
@@ -368,9 +369,9 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
 
   function showDemoSession(next: TableSession, scenario: DemoScenarioId | null) {
     if (stale || JSON.stringify(loadSession(DEMO_STORAGE_KEY)) !== JSON.stringify(session)) {
-      throw new Error('演示已在其他页面更新，请刷新后重试。')
+      throw new Error('Practice changed in another tab. Refresh to continue.')
     }
-    if (!saveSyncedSession(next, DEMO_STORAGE_KEY)) throw new Error('无法保存当前演示。')
+    if (!saveSyncedSession(next, DEMO_STORAGE_KEY)) throw new Error('Could not save practice.')
     setSession(next)
     playback.clear()
     setSelectedPack(next.rulePack.id)
@@ -388,7 +389,7 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
       const selectedProfile = profileOf(library.find(pack => pack.id === packId))
       showDemoSession(createDemoSession(selectedProfile), null)
     } catch (error) {
-      setMoveError(error instanceof Error ? error.message : '无法重置演示。')
+      setMoveError(error instanceof Error ? error.message : 'Could not reset practice.')
     }
   }
 
@@ -399,7 +400,7 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
       showDemoSession(after, id)
       playback.beginSequence(before, after, setupProfile.decks)
     } catch (error) {
-      setMoveError(error instanceof Error ? error.message : '无法播放当前演示。')
+      setMoveError(error instanceof Error ? error.message : 'Cannot play this demo.')
     }
   }
 
@@ -453,14 +454,14 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
     }
     try {
       finishMove(movePlayerTo(session, rules, board, activeDecks, playerId, targetIndex))
-    } catch (error) { setMoveError(error instanceof Error ? error.message : '无法记录移动。') }
+    } catch (error) { setMoveError(error instanceof Error ? error.message : 'Cannot record move.') }
   }
 
   function quickStepMove(playerId: string, steps: number) {
     if (!session || playback.running || pending || stale) return
     try {
       finishMove(movePlayer(session, rules, board, playerId, steps, activeDecks))
-    } catch (error) { setMoveError(error instanceof Error ? error.message : '无法记录步进。') }
+    } catch (error) { setMoveError(error instanceof Error ? error.message : 'Cannot record steps.') }
   }
 
   function switchActiveTurn(id: string) {
@@ -469,7 +470,7 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
       const next = setActivePlayer(session, id)
       commit(next)
       setPreviewStep(null)
-    } catch (error) { setMoveError(error instanceof Error ? error.message : '无法切换当前玩家。') }
+    } catch (error) { setMoveError(error instanceof Error ? error.message : 'Cannot switch player.') }
   }
 
   function handleAdvanceTurn() {
@@ -479,21 +480,21 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
       if (next !== session) {
         commit(next)
         setPreviewStep(null)
-        setNotice(`已交棒给「${accountName(next, next.table.activePlayerId)}」的回合`)
+        setNotice(`Turn passed to ${accountName(next, next.table.activePlayerId)}`)
       }
-    } catch (error) { setMoveError(error instanceof Error ? error.message : '无法切换下一位玩家。') }
+    } catch (error) { setMoveError(error instanceof Error ? error.message : 'Cannot pass turn.') }
   }
 
   function handleSpecialMove(playerId: string, targetIndex: number, options: { collectGo: boolean; triggerEvents: boolean }) {
     if (!session || playback.running || pending || stale) return
     try {
       finishMove(moveToTile(session, rules, board, activeDecks, playerId, targetIndex, options))
-    } catch (error) { setMoveError(error instanceof Error ? error.message : '无法移动位置。') }
+    } catch (error) { setMoveError(error instanceof Error ? error.message : 'Cannot move token.') }
   }
 
   function pay(payment: Payment) {
     if (!session) return
-    if (playback.running) throw new Error('请等本步演示结束后再付款。')
+    if (playback.running) throw new Error('Wait for the demo to finish before paying.')
     const next = payAtTable(session, payment)
     commit(next)
     setNotice('')
@@ -503,13 +504,13 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
 
   function panelAction(run: () => TableSession, message: string, nextPanel?: Panel | null) {
     try {
-      if (playback.running) throw new Error('请等本步演示结束。')
+      if (playback.running) throw new Error('Wait for the demo to finish.')
       const next = run()
       if (next !== session) commit(next)
       setPanelError('')
       setNotice(message)
       if (nextPanel !== undefined) openPanel(nextPanel)
-    } catch (error) { setPanelError(error instanceof Error ? error.message : '操作未完成。') }
+    } catch (error) { setPanelError(error instanceof Error ? error.message : 'Action incomplete.') }
   }
 
   const latestAction = session ? undoLabel(session) : undefined
@@ -517,16 +518,16 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
     if (!session || !latestAction) return
     const current = session
     setConfirmation({
-      title: '撤销最近一步？',
-      description: `将撤销「${latestAction}」，恢复这一步之前的棋盘和资金。`,
-      action: '确认撤销',
+      title: 'Undo last action?',
+      description: `Undo “${latestAction}” and restore the previous board and balances.`,
+      action: 'Undo',
       run: () => {
         const next = undoTable(current)
         commit(next)
         playback.clear()
         setAutoOpenPending(false)
         setMoveError('')
-        setNotice('已撤销最近一步。')
+        setNotice('Last action undone.')
         openPanel(next.table.pending ? { kind: 'landing' } : null)
       },
     })
@@ -535,22 +536,22 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
   let floating: { title: string; subtitle: string; body: React.ReactNode } | undefined
   if (panel?.kind === 'rules') {
     floating = {
-      title: '规则详情',
-      subtitle: activeCustomPack ? '自定义版本规则包' : '版本规则包',
+      title: 'Rules',
+      subtitle: activeCustomPack ? 'Custom rule pack' : 'Rule pack',
       body: <div className="rules-in-float"><RulesView rules={rules} activePack={activeCustomPack} /></div>,
     }
   }
   if (panel?.kind === 'rule-library') {
     floating = {
-      title: 'AI 规则库',
-      subtitle: 'DeepSeek 拍照识规 · 手动规则包',
+      title: 'Rule Library',
+      subtitle: 'DeepSeek photo import or manual setup',
       body: <RuleLibraryPanel library={library} activePackId={session?.rulePack.id} onSave={savePack} onDelete={askDeletePack} />,
     }
   }
   if (panel?.kind === 'lan') {
     floating = {
-      title: '多手机扫码联机',
-      subtitle: '局域网零延迟实时同步',
+      title: 'Join by QR code',
+      subtitle: 'Live updates over local Wi-Fi',
       body: <LanInvitePanel
         connectedClients={connectedClients}
         isMobileView={isMobileView}
@@ -563,47 +564,47 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
   }
   if (profile && session && panel) {
     if (panel.kind === 'setup') {
-      floating = { title: '设置新对局', subtitle: '重新开局', body: setupForm }
+      floating = { title: 'Set up a game', subtitle: 'New game', body: setupForm }
     }
     if (panel.kind === 'account') {
       const id = panel.id
       const name = accountName(session, id)
       floating = {
-        title: name, subtitle: '玩家详情与地产',
+        title: name, subtitle: 'Player and properties',
         body: <PlayerDetails session={session} board={board} id={id}
           transferDisabled={playback.running || stale}
           onTransfer={() => transfer(id)}
           onTile={index => openPanel({ kind: 'tile', index })}
-          onSetActive={() => panelAction(() => setActivePlayer(session, id), `已切换当前回合玩家为「${name}」。`, null)}
-          onUseJailCard={() => panelAction(() => useJailCard(session, id), `${name}已使用 1 张出狱卡。`)} />,
+          onSetActive={() => panelAction(() => setActivePlayer(session, id), `Current player “${name}”.`, null)}
+          onUseJailCard={() => panelAction(() => useJailCard(session, id), `${name} used a Get Out of Jail Free card.`)} />,
       }
     }
     if (panel.kind === 'bank') {
-      floating = { title: '中央银行操作', subtitle: '收支与补记事件', body: <div className="float-body">
+      floating = { title: 'Bank actions', subtitle: 'Payments and adjustments', body: <div className="float-body">
         <div className="float-actions">
-          <button type="button" className="button button-primary" disabled={playback.running || stale} onClick={() => transfer(BANK, pending?.playerId ?? mover?.id)}>向玩家发放 <Icon name="arrow" size={17} /></button>
-          <button type="button" className="button button-secondary" disabled={playback.running || stale} onClick={() => openPanel({ kind: 'payment', prefill: { mode: 'expense', playerId: pending?.playerId ?? mover?.id } })}>向玩家收款 <Icon name="arrow" size={17} /></button>
+          <button type="button" className="button button-primary" disabled={playback.running || stale} onClick={() => transfer(BANK, pending?.playerId ?? mover?.id)}>Pay player <Icon name="arrow" size={17} /></button>
+          <button type="button" className="button button-secondary" disabled={playback.running || stale} onClick={() => openPanel({ kind: 'payment', prefill: { mode: 'expense', playerId: pending?.playerId ?? mover?.id } })}>Collect from player <Icon name="arrow" size={17} /></button>
           {rules.boardEvents.map(event => {
             const effect = event.effect
             if (effect.kind !== 'bank-payment') return null
             return <button type="button" className="button button-secondary" key={event.id} disabled={playback.running || stale} onClick={() => openPanel({ kind: 'payment', prefill: {
               mode: effect.direction === 'from-bank' ? 'income' : 'expense',
-              playerId: mover?.id, amount: effect.amount, note: `补记${event.name}`,
-            } })}>补记{event.name}<strong>¤ {effect.amount}</strong></button>
+              playerId: mover?.id, amount: effect.amount, note: `Record ${event.name}`,
+            } })}>Record {event.name}<strong>¤ {effect.amount}</strong></button>
           })}
           <button type="button" className="button button-secondary" disabled={playback.running || stale} onClick={() => openPanel({ kind: 'payment', prefill: {
-            mode: 'expense', playerId: pending?.playerId ?? mover?.id, amount: rules.jail.releaseFee, note: '出狱费用',
-          } })}>出狱保释金<strong>¤ {rules.jail.releaseFee}</strong></button>
+            mode: 'expense', playerId: pending?.playerId ?? mover?.id, amount: rules.jail.releaseFee, note: 'Jail fee',
+          } })}>Bail<strong>¤ {rules.jail.releaseFee}</strong></button>
         </div>
-        <p className="muted">起点奖励、固定租金和税费会随走棋自动结算，此处用于手动补记或特殊收支。</p>
-        {pending && !playback.running && <button className="text-button" type="button" onClick={() => openPanel({ kind: 'landing' })}>返回待结算事件</button>}
+        <p className="muted">GO, fixed rent and taxes settle automatically. Use these controls for adjustments.</p>
+        {pending && !playback.running && <button className="text-button" type="button" onClick={() => openPanel({ kind: 'landing' })}>Back to pending action</button>}
       </div> }
     }
     if (panel.kind === 'payment') {
-      floating = { title: '核对付款', subtitle: '桌面银行', body: <PaymentForm session={session} initial={panel.prefill} onPay={pay} /> }
+      floating = { title: 'Review payment', subtitle: 'Bank', body: <PaymentForm session={session} initial={panel.prefill} onPay={pay} /> }
     }
     if (panel.kind === 'history') {
-      floating = { title: '交易流水', subtitle: `本局共 ${session.entries.length} 笔`, body: <Ledger session={session} /> }
+      floating = { title: 'Transaction history', subtitle: `Total · ${session.entries.length} ${session.entries.length === 1 ? 'entry' : 'entries'}`, body: <Ledger session={session} /> }
     }
     if (panel.kind === 'unusual-move') {
       const { playerId, index, distance } = panel
@@ -615,35 +616,35 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
           finishMove(triggerEvents
             ? movePlayerTo(session, rules, board, activeDecks, playerId, index)
             : moveToken(session, board, playerId, index))
-        } catch (error) { setPanelError(error instanceof Error ? error.message : '无法记录这次移动。') }
+        } catch (error) { setPanelError(error instanceof Error ? error.message : 'Could not record move.') }
       }
-      floating = { title: `${player} → ${destination}`, subtitle: '确认特殊落点', body: <div className="unusual-move-options">
-        <p>沿棋盘正向相距 {distance} 格，超出本局掷骰的 {rules.turn.diceCount}–{rules.turn.diceCount * rules.turn.diceSides} 格范围。</p>
-        <button type="button" className="button button-primary" onClick={() => confirmDrop(false)}>仅校正位置</button>
-        <button type="button" className="button button-secondary" onClick={() => confirmDrop(true)}>执行落地事件</button>
-        <button type="button" className="button button-secondary" onClick={() => openPanel(null)}>取消移动</button>
+      floating = { title: `${player} → ${destination}`, subtitle: 'Confirm unusual move', body: <div className="unusual-move-options">
+        <p>Distance · {distance} spaces. Dice range {rules.turn.diceCount}–{rules.turn.diceCount * rules.turn.diceSides} spaces.</p>
+        <button type="button" className="button button-primary" onClick={() => confirmDrop(false)}>Position only</button>
+        <button type="button" className="button button-secondary" onClick={() => confirmDrop(true)}>Apply landing action</button>
+        <button type="button" className="button button-secondary" onClick={() => openPanel(null)}>Cancel move</button>
       </div> }
     }
     if (panel.kind === 'tile') {
       const index = panel.index
       const tile = board[index]
-      floating = { title: tile.name, subtitle: `棋盘第 ${index + 1} 格`, body: <TileDetails session={session} rules={rules} board={board} tile={tile}
-        onMove={() => mover && panelAction(() => moveToken(session, board, mover.id, index), `已把${mover.name}放到「${tile.name}」。`, null)}
-        onBuild={delta => panelAction(() => changeBuildings(session, rules, board, tile.id, delta), `「${tile.name}」的建筑和余额已更新。`)}
-        onMortgage={() => panelAction(() => toggleMortgage(session, rules, board, tile.id), `「${tile.name}」的抵押状态和余额已更新。`)}
+      floating = { title: tile.name, subtitle: `Space ${index + 1} `, body: <TileDetails session={session} rules={rules} board={board} tile={tile}
+        onMove={() => mover && panelAction(() => moveToken(session, board, mover.id, index), `Moved ${mover.name} to “${tile.name}”.`, null)}
+        onBuild={delta => panelAction(() => changeBuildings(session, rules, board, tile.id, delta), `“${tile.name}” buildings and balance updated.`)}
+        onMortgage={() => panelAction(() => toggleMortgage(session, rules, board, tile.id), `“${tile.name}” mortgage and balance updated.`)}
         onTransferProperty={(newOwnerId, price) => panelAction(
           () => transferProperty(session, board, tile.id, newOwnerId, price),
-          `已完成「${tile.name}」的产权过户。`,
+          `Transferred “${tile.name}”.`,
           null,
         )} /> }
     }
     if (panel.kind === 'landing' && pending) {
-      floating = { title: board[pending.tileIndex].name, subtitle: pendingText ?? '到达棋格 · 待结算',
+      floating = { title: board[pending.tileIndex].name, subtitle: pendingText ?? 'Pending action',
         body: <LandingDetails session={session} rules={rules} board={board}
-          onSettle={(choice, options) => panelAction(() => settleLanding(session, rules, board, choice, options), '本次落地事件已处理。', null)}
+          onSettle={(choice, options) => panelAction(() => settleLanding(session, rules, board, choice, options), 'Landing resolved.', null)}
           onPhysicalCard={(effect: PhysicalCardEffect) => panelAction(
             () => settlePhysicalCard(session, rules, board, decks, effect, activeDecks),
-            '已记入线下抽卡结果。',
+            'Physical card recorded.',
             null,
           )}
           onBank={() => openPanel({ kind: 'bank' })} /> }
@@ -678,7 +679,7 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
         onOpenTransfer={transfer}
         onOpenBankExpense={id => openPanel({ kind: 'payment', prefill: { mode: 'expense', playerId: id } })}
         onOpenBankIncome={id => openPanel({ kind: 'payment', prefill: { mode: 'income', playerId: id } })}
-        onUseJailCard={id => panelAction(() => useJailCard(session, id), '已使用 1 张出狱卡。')}
+        onUseJailCard={id => panelAction(() => useJailCard(session, id), 'Used a Get Out of Jail Free card.')}
         onUndo={askUndo}
         onOpenLan={() => openPanel({ kind: 'lan' })}
         onOpenRuleLibrary={() => openPanel({ kind: 'rule-library' })}
@@ -698,14 +699,14 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
   const shownProperties = playback.properties ?? session?.table.properties ?? {}
   const recent = session
     ? activeDemoScenario && playback.running && !playback.replaying
-      ? { title: '正在演示规则', details: [] }
+      ? { title: 'Rule demo', details: [] }
       : recentAction(session, decks, playback.replaying ? undefined : playback.operationId)
     : undefined
-  const playbackPhase = playback.phase === 'move' ? '棋子移动中'
-    : playback.shownCard ? '展示卡牌'
-    : pendingText ?? (mover ? `等待 ${mover.name} 走棋` : '等待走棋')
+  const playbackPhase = playback.phase === 'move' ? 'Moving token'
+    : playback.shownCard ? 'Card drawn'
+    : pendingText ?? (mover ? `Waiting for ${mover.name} to move` : 'Ready to move')
   const settlementPanel = <ProjectionSettlement payment={playback.payment} arrived={!!playback.posted} phase={playbackPhase} />
-  const positionNames = Object.fromEntries(Object.entries(shownPositions).map(([id, index]) => [id, board[index]?.name ?? '起点']))
+  const positionNames = Object.fromEntries(Object.entries(shownPositions).map(([id, index]) => [id, board[index]?.name ?? 'GO']))
 
   const minRoll = rules.turn.diceCount
   const maxRoll = rules.turn.diceCount * rules.turn.diceSides
@@ -725,98 +726,76 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
     : undefined
 
   return <div className="table-app">
-    <a className="skip-link" href="#main">跳到主要内容</a>
+    <a className="skip-link" href="#main">Skip to content</a>
     <header className="table-topbar"><div className="table-header-inner">
       <div className="table-brand">
         <span className="table-brand-mark"><Icon name="dice" size={21} /></span>
-        <div>
-          <strong>大富翁助手</strong>
-          <button type="button" className="brand-rule-pill" onClick={() => openPanel({ kind: 'rules' })} title={rules.name}>
+        <div className="table-brand-copy">
+          <strong>Tabletop<span className="brand-extension"> Companion</span></strong>
+          <span className="brand-rule-name" title={session ? rules.name : setupRules.name}>
             {activeCustomPack && <span className="brand-ai-dot" />}
-            <span>{session && profile ? rules.name : '实体桌游数字指挥台'}</span>
-          </button>
+            <span>{session ? rules.name : setupRules.name}</span>
+          </span>
         </div>
       </div>
 
-      <nav className="table-actions" aria-label="工作台操作">
-        {demo && <span className="table-mode-tag">现场演示</span>}
-        {session && !demo && <div className="topbar-toggles" role="group" aria-label="游玩节奏设置">
-          <button type="button" className="toggle-chip" aria-pressed={fastMode}
-            title={fastMode ? '当前为极速模式：跳过付款动画立即入账' : '当前为动画模式：完整演示走棋与付款动画'}
-            onClick={() => updatePref('fastMode', !fastMode)}>
-            <Icon name="zap" size={14} /> {fastMode ? '极速' : '动画'}
-          </button>
-          <button type="button" className="toggle-chip" aria-pressed={physicalDecks}
-            title={physicalDecks ? '当前为实体抽卡：落格时弹出快捷记账浮层' : '当前为数字牌堆：落格自动抽牌结算'}
-            onClick={() => updatePref('physicalDecks', !physicalDecks)}>
-            <Icon name="layers" size={14} /> {physicalDecks ? '实体牌' : '数字牌'}
-          </button>
-        </div>}
-
-        {!demo && <button type="button" className="button button-primary" onClick={() => openPanel({ kind: 'lan' })}>
-          <Icon name="qr" size={15} /> 扫码联机{lanConnected && connectedClients > 1 ? ` · ${connectedClients}台` : ''}
-        </button>}
+      <nav className="table-actions" aria-label="Table controls">
+        {demo && <span className="table-mode-tag">Practice</span>}
         {session && !demo && <button type="button" className="button button-secondary" onClick={() => changeViewMode('mobile')}>
-          <Icon name="smartphone" size={15} /> 手机视图
+          <Icon name="smartphone" size={16} /> Wallet
         </button>}
-        {!demo && <button type="button" className="button button-accent" onClick={() => openPanel({ kind: 'rule-library' })}>
-          <Icon name="sparkles" size={15} /> AI 规则库
-        </button>}
-        <button type="button" className="button button-secondary" onClick={() => openPanel({ kind: 'rules' })}>
-          <Icon name="rules" size={15} /> 规则
-        </button>
-        {demo ? <>
-          <button type="button" className="button button-secondary" disabled={playback.running} onClick={() => resetDemo()}>重置演示</button>
-          <button type="button" className="button button-primary" onClick={() => switchMode(false)}>返回正式对局</button>
-        </> : <button type="button" className="button button-secondary" onClick={() => switchMode(true)}>
-          <Icon name="play" size={14} /> 演示
-        </button>}
-        {session && <>
-          <button type="button" className="button button-secondary" onClick={() => openPanel({ kind: 'history' })}>
-            <Icon name="history" size={15} /> 流水
-          </button>
-          {!demo && <button type="button" className="button button-secondary" onClick={() => openPanel({ kind: 'setup' })}>
-            <Icon name="plus" size={15} /> 新局
+        {demo ? <button type="button" className="button button-primary" onClick={() => switchMode(false)}>Back to game</button>
+          : <button type="button" className="button button-primary table-join-button" aria-label="Join" onClick={() => openPanel({ kind: 'lan' })}>
+            <Icon name="qr" size={17} /> <span>Join</span>
           </button>}
-        </>}
+        <TableMenu>
+          <div className="table-menu-group" role="group" aria-label="Rules and demos">
+            <p className="table-menu-caption" aria-hidden="true">Rules and demos</p>
+            <button type="button" onClick={() => openPanel({ kind: 'rules' })}><Icon name="rules" size={16} /> Rules</button>
+            {demo ? <button type="button" disabled={playback.running} onClick={() => resetDemo()}><Icon name="undo" size={16} /> Reset demo</button>
+              : <>
+                <button type="button" onClick={() => openPanel({ kind: 'rule-library' })}><Icon name="sparkles" size={16} /> Rule Library</button>
+                <button type="button" onClick={() => switchMode(true)}><Icon name="play" size={16} /> Rule demos</button>
+              </>}
+          </div>
+          {session && !demo && <div className="table-menu-group" role="group" aria-label="Game settings">
+            <p className="table-menu-caption" aria-hidden="true">Game settings</p>
+            <button type="button" aria-pressed={fastMode} aria-label="Fast mode" onClick={() => updatePref('fastMode', !fastMode)}>
+              <Icon name="zap" size={16} /> Speed <span>{fastMode ? 'Fast' : 'Normal'}</span>
+            </button>
+            <button type="button" aria-pressed={physicalDecks} aria-label="Physical cards" onClick={() => updatePref('physicalDecks', !physicalDecks)}>
+              <Icon name="layers" size={16} /> Deck mode <span>{physicalDecks ? 'Physical' : 'Digital'}</span>
+            </button>
+            <button type="button" onClick={() => openPanel({ kind: 'setup' })}><Icon name="plus" size={16} /> New game</button>
+          </div>}
+        </TableMenu>
       </nav>
     </div></header>
 
     <main id="main" className="table-frame">
-      {notice && <div role="status" className="notice notice-dismissible"><span>{notice}</span><button type="button" className="notice-close" aria-label="关闭提示" onClick={() => setNotice('')}>×</button></div>}
-      {!session && lanConnected && connectedClients > 1 && <div role="status" className="notice">已有 {connectedClients} 台设备连入局域网房间，房主开局后所有手机将自动同步进入角色选择。</div>}
+      {notice && <div role="status" className="notice notice-dismissible"><span>{notice}</span><button type="button" className="notice-close" aria-label="Dismiss" onClick={() => setNotice('')}>×</button></div>}
+      {!session && lanConnected && connectedClients > 1 && <div role="status" className="notice">Connected · {connectedClients} devices. Choose a player when the host starts.</div>}
       {moveError && <p role="alert" className="save-warning">{moveError}</p>}
       {loadError && <p role="alert" className="save-warning">{loadError}</p>}
-      {stale && <div className="save-warning" role="alert">此对局已在其他标签页更新。<button type="button" className="text-button" onClick={() => window.location.reload()}>刷新并读取最新存档</button></div>}
+      {stale && <div className="save-warning" role="alert">Game updated in another tab.<button type="button" className="text-button" onClick={() => window.location.reload()}>Refresh game</button></div>}
 
       {session && mover ? <div className={demo ? 'table-layout table-layout-demo' : 'table-layout'}>
         {demo && <DemoScenarios profile={setupProfile} packs={library} activeScenario={activeDemoScenario}
           playing={playback.running} onSelectPack={resetDemo} onPlay={playDemoScenario} />}
-        <aside className="table-rail table-rail-players" aria-label="玩家仪表盘">
-          <div className="rail-header">
-            <p className="table-rail-title">玩家仪表盘</p>
-            <span className="rail-count">{session.players.length} 人 · 点卡片切回合</span>
+        <section className="table-board-wrap" aria-label="Game board">
+          <div className="table-turn">
+            <span className="table-turn-dot" style={{ background: playerColor(moverIndex) }}>{moverIndex + 1}</span>
+            <div className="table-turn-text">
+              <h1>{mover.name}’s turn</h1>
+              <small><Icon name="pin" size={13} /> <span>{positionNames[mover.id] ?? 'GO'}</span></small>
+            </div>
+            {pending && !playback.running ? <button type="button" className="button table-turn-pending" onClick={() => {
+              setAutoOpenPending(false)
+              openPanel({ kind: 'landing' })
+            }}>Resolve</button> : nextMover && !playback.running && <button type="button" className="button button-secondary" title={`Next · ${nextMover.name}`} onClick={handleAdvanceTurn}>
+              Next <Icon name="arrow" size={15} />
+            </button>}
           </div>
-          <PlayerCards
-            players={session.players}
-            board={board}
-            properties={shownProperties}
-            heldCards={session.table.heldCards}
-            namesOfPositions={positionNames}
-            activeId={mover.id}
-            canSwitchActive={!playback.running && !pending && !stale}
-            onSelectActive={switchActiveTurn}
-            arrow={arrow}
-            onAccount={id => openPanel({ kind: 'account', id })}
-            onTransfer={transfer}
-            shownBalance={playback.displayedBalance}
-            posted={playback.posted}
-            transferDisabled={playback.running || stale}
-          />
-        </aside>
-
-        <section className="table-board-wrap" aria-label="游玩棋盘">
-          <div className="table-projection-mobile">{settlementPanel}</div>
           <BoardView
             board={board}
             players={session.players}
@@ -828,34 +807,20 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
             onMove={recordMove}
             walk={playback.walk}
             movementBlocked={!!pending || stale || playback.running}
-            blockedMessage={stale ? '请刷新后继续走棋。' : playback.running ? '正在播放本步结算动画…' : pendingText}
+            blockedMessage={stale ? 'Refresh before moving.' : playback.running ? 'Settling…' : pendingText}
           >
             <div className="board-hub">
-              <div className="hub-turn-bar">
-                <span className="hub-turn-dot" style={{ background: playerColor(moverIndex) }}>{moverIndex + 1}</span>
-                <div className="hub-turn-text">
-                  <strong>{mover.name} 的回合</strong>
-                  <small>当前位于「{positionNames[mover.id] ?? '起点'}」</small>
-                </div>
-                {pending && !playback.running ? <button type="button" className="button hub-pending-cta" onClick={() => {
-                  setAutoOpenPending(false)
-                  openPanel({ kind: 'landing' })
-                }}>处理待办</button> : nextMover && !playback.running && <button type="button" className="button button-secondary hub-next-btn" onClick={handleAdvanceTurn}>
-                  下位：{nextMover.name} →
-                </button>}
-              </div>
-
               <div className="hub-roll-box">
                 <div className="hub-roll-head">
-                  <span>快捷掷骰步进（无需找格拖拽）</span>
+                  <span>Dice total</span>
                   <small className="hub-roll-preview">
                     {previewTile ? (
                       <>
-                        {previewPassesGo ? '经起点 → ' : '→ '}
+                        {previewPassesGo ? 'Via GO → ' : '→ '}
                         <strong>{previewTile.name}</strong>
-                        {previewTile.kind !== 'event' && (previewOwner ? `（归 ${previewOwner}）` : `（无主 ¤${previewTile.price}）`)}
+                        {previewTile.kind !== 'event' && (previewOwner ? ` (owner · ${previewOwner})` : ` (price ¤ ${previewTile.price})`)}
                       </>
-                    ) : '点击桌上两骰之和，或直接拖动棋子'}
+                    ) : 'Tap total or drag a token'}
                   </small>
                 </div>
                 <div className="hub-roll-grid" onMouseLeave={() => setPreviewStep(null)}>
@@ -888,18 +853,37 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
               />
             </div>
           </BoardView>
+          {playback.payment && <div className="table-projection-mobile">{settlementPanel}</div>}
         </section>
 
-        <aside className="table-rail table-rail-tools" aria-label="结算与银行工具">
+        <aside className="table-rail table-rail-players" aria-label="Players">
           <div className="rail-header">
-            <p className="table-rail-title">实时结算与银行</p>
-            <span className="status-pill" data-active={lanConnected && !stale}><span />{stale ? '需刷新' : lanConnected ? `已同步 · ${Math.max(1, connectedClients)} 台` : '本机存档'}</span>
+            <h2 className="table-rail-title">Players</h2>
+            <span className="rail-count">{session.players.length} · Tap to switch</span>
           </div>
-          <div className="table-projection-desktop">{settlementPanel}</div>
-          {pending && !playback.running && <button type="button" className="button table-pending-button" onClick={() => {
-            setAutoOpenPending(false)
-            openPanel({ kind: 'landing' })
-          }}>{pendingText} →</button>}
+          <PlayerCards
+            players={session.players}
+            board={board}
+            properties={shownProperties}
+            heldCards={session.table.heldCards}
+            namesOfPositions={positionNames}
+            activeId={mover.id}
+            canSwitchActive={!playback.running && !pending && !stale}
+            onSelectActive={switchActiveTurn}
+            arrow={arrow}
+            onAccount={id => openPanel({ kind: 'account', id })}
+            onTransfer={transfer}
+            shownBalance={playback.displayedBalance}
+            posted={playback.posted}
+            transferDisabled={playback.running || stale}
+          />
+        </aside>
+
+        <aside className="table-rail table-rail-tools" aria-label="Bank & history">
+          <div className="rail-header">
+            <h2 className="table-rail-title">Bank & history</h2>
+            <span className="status-pill" data-active={lanConnected && !stale}><span />{stale ? 'Refresh' : lanConnected ? `Live · ${Math.max(1, connectedClients)} online` : 'Local save'}</span>
+          </div>
           <BankCard
             arrow={arrow}
             onAccount={() => openPanel({ kind: 'bank' })}
@@ -907,72 +891,40 @@ function Workspace({ demo, switchMode }: { demo: boolean; switchMode: (demo: boo
             onReceive={() => openPanel({ kind: 'payment', prefill: { mode: 'expense', playerId: pending?.playerId ?? mover.id } })}
             transferDisabled={playback.running || stale}
           />
+          {playback.running && <div className="table-projection-desktop">{settlementPanel}</div>}
           {recent && <RecentAction title={recent.title} details={recent.details} playing={playback.running}
             replaying={playback.replaying}
             onReplay={canReplay(session) ? () => { openPanel(null); playback.replay(session) } : undefined}
             onSkip={playback.running ? playback.clear : undefined} />}
           <div className="rail-tools">
             <button type="button" className="button button-secondary" onClick={() => openPanel({ kind: 'history' })}>
-              <Icon name="history" size={16} /> 完整交易流水（{session.entries.length}）
+              <Icon name="history" size={16} /> History ({session.entries.length})
             </button>
             <button type="button" className="button button-secondary" onClick={askUndo} disabled={!latestAction || stale}>
-              <Icon name="undo" size={16} /> 撤销最近一步
+              <Icon name="undo" size={16} /> Undo last action
             </button>
           </div>
         </aside>
-      </div> : <div className="table-intro">
-        <section className="hero">
-          <div className="hero-copy">
-            <span className="hero-chip"><span />当前规则 · {setupRules.name}</span>
-            <h1>实体大富翁的多手机联机银行与规则助手</h1>
-            <p>支持同一 Wi-Fi / 热点下多部手机扫码各自管理钱包、步进和地契，不再需要专人当电子银行家；并支持用 DeepSeek 拍照识别适配不同实体版本的规则包。</p>
-            <div className="hero-badges">
-              <span>📱 多手机扫码实时同步</span>
-              <span>✨ DeepSeek 拍照识规</span>
-              <span>🃏 实体抽卡快捷记账</span>
-            </div>
-          </div>
-          <div className="hero-actions-card">
-            <p className="eyebrow">立即体验</p>
-            <h3>想先看实际效果？</h3>
-            <p className="muted">可一键进入演示场景、开启 2 人试玩，或直接打开扫码联机与 AI 规则库。</p>
-            <div className="hero-card-btns">
-              {!loadError && <button type="button" className="button button-primary" onClick={() => switchMode(true)}>
-                <Icon name="play" size={15} /> 进入现场演示
-              </button>}
-              {!loadError && <button type="button" className="button button-secondary" onClick={() => {
-                try { start(['玩家甲', '玩家乙'], setupRules.setup.startingBalance, setupRules) }
-                catch (error) { setNotice(error instanceof Error ? error.message : '无法开始试玩。') }
-              }}>2 人快速试玩</button>}
-              <button type="button" className="button button-accent" onClick={() => openPanel({ kind: 'rule-library' })}>
-                <Icon name="camera" size={15} /> 打开 DeepSeek 规则库
-              </button>
-            </div>
-          </div>
+      </div> : <div className="table-lobby">
+        <section className="panel table-lobby-setup">
+          <h1>New game</h1>
+          {!loadError && setupForm}
         </section>
-
-        <div className="content-grid">
-          <section className="panel">
-            <p className="eyebrow">开始新对局</p>
-            <h2>选择规则包并录入玩家</h2>
-            {!loadError && setupForm}
-          </section>
-          <section className="panel">
-            <p className="eyebrow">围桌玩法建议</p>
-            <h2>手机 + 实体棋盘完美分工</h2>
-            <ol className="steps">
-              <li><span>01</span><div><strong>每人一部手机扫码加入</strong><p>开局后点击顶栏「扫码联机」，手机扫码认领角色即自动进入竖屏电子钱包与地契卡夹。</p></div></li>
-              <li><span>02</span><div><strong>线下实体抽卡 + 快捷记账</strong><p>机会与公益福利默认保留桌面实体抽卡体验，落格后一键点 +50/-50 或全员收付即可入账。</p></div></li>
-              <li><span>03</span><div><strong>DeepSeek 拍照适配任意版本</strong><p>拍下实体说明书或地契，AI 按严格 JSON 契约提取金额差异并附原文证据，核对后全员自动同步。</p></div></li>
-            </ol>
-          </section>
-        </div>
+        <section className="panel table-lobby-try">
+          <h2>Quick start</h2>
+          <p className="muted">Try two players or explore the rules in a separate practice game.</p>
+          <div className="table-lobby-actions">
+            {!loadError && <button type="button" className="button button-secondary" onClick={() => {
+              try { start(['Player A', 'Player B'], setupRules.setup.startingBalance, setupRules) }
+              catch (error) { setNotice(error instanceof Error ? error.message : 'Cannot start quick game.') }
+            }}><Icon name="users" size={17} /> Quick play (2)</button>}
+            <button type="button" className="button button-secondary" onClick={() => switchMode(true)}>
+              <Icon name="play" size={17} /> Explore demos
+            </button>
+          </div>
+          <p className="table-lobby-join"><Icon name="qr" size={17} /><span>Phones on the same Wi-Fi can scan the code under Join.</span></p>
+        </section>
       </div>}
-
-      <footer className="footer table-footer">
-        <span>大富翁助手 · 实体桌游多手机联机指挥台</span>
-        <span>v0.8 · 局域网扫码同步 / 专属手机视图 / 线下抽卡快捷记账 / DeepSeek 规则库</span>
-      </footer>
     </main>
 
     {arrow.drag && <TransferArrow drag={arrow.drag} />}

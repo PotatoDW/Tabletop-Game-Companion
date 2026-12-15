@@ -12,9 +12,9 @@ export function DemoScenarios({ profile, packs, activeScenario, playing, onSelec
 }) {
   return <section className="demo-scenarios" aria-labelledby="demo-scenarios-title">
     <div className="demo-scenarios-head">
-      <h2 id="demo-scenarios-title">规则演示</h2>
+      <h2 id="demo-scenarios-title">Rule demos</h2>
       <label className="field">
-        <span>演示规则包</span>
+        <span>Practice rules</span>
         <select value={profile.rules.id} disabled={playing} onChange={event => onSelectPack(event.target.value)}>
           <option value={c1009Profile.rules.id}>{c1009Profile.rules.name}</option>
           {packs.map(pack => <option key={pack.id} value={pack.id}>{pack.name}</option>)}
@@ -24,14 +24,14 @@ export function DemoScenarios({ profile, packs, activeScenario, playing, onSelec
     <ul className="demo-scenario-list">
       {getDemoScenarios(profile).map(({ id, title, description }) => {
         const current = id === activeScenario
-        const label = current && playing ? '播放中' : current ? '重播' : '播放'
+        const label = current && playing ? 'Playing' : current ? 'Replay' : 'Play'
         return <li key={id} data-active={current || undefined}>
           <div className="demo-scenario-copy">
             <strong>{title}</strong>
             <p>{description}</p>
           </div>
           <button type="button" className={`button ${current ? 'button-primary' : 'button-secondary'}`}
-            aria-label={`${label}${title}演示`} disabled={playing} onClick={() => onPlay(id)}>
+            aria-label={`${label} ${title} demo`} disabled={playing} onClick={() => onPlay(id)}>
             {label}
           </button>
         </li>

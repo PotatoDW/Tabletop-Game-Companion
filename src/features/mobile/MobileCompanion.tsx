@@ -14,14 +14,14 @@ import '../../styles/mobile.css'
 type MobileTab = 'me' | 'players' | 'ledger' | 'more'
 
 function money(amount: number) {
-  return `¤ ${amount.toLocaleString('zh-CN')}`
+  return `¤ ${amount.toLocaleString('en-GB')}`
 }
 
 function buildingsBadge(buildings: number, mortgaged: boolean) {
-  if (mortgaged) return '已抵押'
-  if (buildings === 5) return '1 酒店'
-  if (buildings > 0) return `${buildings} 栋房`
-  return '裸地'
+  if (mortgaged) return 'Mortgaged'
+  if (buildings === 5) return 'Hotel'
+  if (buildings > 0) return `${buildings} ${buildings === 1 ? 'house' : 'houses'}`
+  return 'Unbuilt'
 }
 
 function calcNetWorth(session: TableSession, board: readonly BoardTile[], id: string) {
@@ -98,23 +98,23 @@ export function MobileCompanion({
         <div className="m-brand">
           <span className="m-brand-mark"><Icon name="dice" size={18} /></span>
           <div>
-            <strong>大富翁助手</strong>
+            <strong>Tabletop Companion</strong>
             <small>{rules.name}</small>
           </div>
         </div>
-        <span className="status-pill" data-active={lanConnected}><span />{lanConnected ? `已联机 · ${Math.max(1, connectedClients)} 台` : '本机模式'}</span>
+        <span className="status-pill" data-active={lanConnected}><span />{lanConnected ? `Live · ${Math.max(1, connectedClients)} online` : 'Offline'}</span>
       </header>
       <main className="m-picker-body">
-        <p className="eyebrow">手机专属玩家视角</p>
-        <h1>请选择你的角色</h1>
-        <p className="muted">认领后，手机只显示你的电子钱包、快捷步进和地契卡夹，不用在小屏幕上挤 40 格棋盘。</p>
+        <p className="eyebrow">Player wallet</p>
+        <h1>Choose your player</h1>
+        <p className="muted">Pick a player to see your wallet, move and manage deeds.</p>
         <div className="m-picker-grid">
           {session.players.map((player, index) => (
             <button key={player.id} type="button" className="m-pick-card" onClick={() => onClaimPlayer(player.id)}>
               <span className="m-pick-avatar" style={{ background: playerColor(index) }}>{index + 1}</span>
               <div className="m-pick-info">
                 <strong>{player.name}</strong>
-                <small>{board[session.table.positions[player.id]]?.name ?? '起点'}</small>
+                <small>{board[session.table.positions[player.id]]?.name ?? 'GO'}</small>
               </div>
               <strong className="m-pick-money">{money(player.balance)}</strong>
             </button>
@@ -122,10 +122,10 @@ export function MobileCompanion({
         </div>
         <div className="m-picker-footer">
           <button type="button" className="button button-secondary" onClick={onSwitchToDesktop}>
-            <Icon name="monitor" size={16} /> 切换到桌面全景棋盘
+            <Icon name="home" size={16} /> Open board
           </button>
           <button type="button" className="button button-secondary" onClick={onOpenLan}>
-            <Icon name="qr" size={16} /> 显示联机二维码
+            <Icon name="qr" size={16} /> Show QR code
           </button>
         </div>
       </main>
@@ -148,64 +148,65 @@ export function MobileCompanion({
 
   return <div className="m-shell">
     <header className="m-topbar">
-      <button type="button" className="m-identity-btn" onClick={() => onClaimPlayer(null)} title="点击切换认领的玩家">
+      <button type="button" className="m-identity-btn" onClick={() => onClaimPlayer(null)} title="Choose another player">
         <span className="m-identity-dot" style={{ background: myColor }}>{meIndex + 1}</span>
         <div>
           <strong>{me.name}</strong>
-          <small>点击切换角色</small>
+          <small>Switch</small>
         </div>
       </button>
       <div className="m-top-actions">
-        <span className="status-pill" data-active={lanConnected}><span />{lanConnected ? `${Math.max(1, connectedClients)} 台在线` : '本机'}</span>
-        <button type="button" className="m-icon-btn" aria-label="扫码邀请" onClick={onOpenLan}><Icon name="qr" size={18} /></button>
-        <button type="button" className="m-icon-btn" aria-label="撤销最近一步" disabled={!latestAction} onClick={onUndo}><Icon name="undo" size={18} /></button>
+        <span className="status-pill" data-active={lanConnected}><span />{lanConnected ? `${Math.max(1, connectedClients)} online` : 'Local'}</span>
+        <button type="button" className="m-icon-btn m-board-btn" aria-label="Open board" onClick={onSwitchToDesktop}><Icon name="home" size={15} /> Board</button>
+        <button type="button" className="m-icon-btn" aria-label="Invite" onClick={onOpenLan}><Icon name="qr" size={18} /></button>
+        <button type="button" className="m-icon-btn" aria-label="Undo last action" disabled={!latestAction} onClick={onUndo}><Icon name="undo" size={18} /></button>
       </div>
     </header>
 
     <main className="m-content">
       {notice && <div role="status" className="notice notice-dismissible m-banner">
         <span>{notice}</span>
-        <button type="button" className="notice-close" aria-label="关闭提示" onClick={onClearNotice}>×</button>
+        <button type="button" className="notice-close" aria-label="Dismiss" onClick={onClearNotice}>×</button>
       </div>}
       {errorMessage && <p role="alert" className="save-warning m-banner">{errorMessage}</p>}
 
       {tab === 'me' && <>
         <section className="m-wallet-card" style={{ '--wallet-accent': myColor } as React.CSSProperties}>
           <div className="m-wallet-top">
-            <span className="m-wallet-loc"><Icon name="pin" size={13} /> {myTile?.name ?? '起点'}（第 {myPos + 1} 格）</span>
-            <span className="m-turn-badge" data-mine={isMyTurn}>{isMyTurn ? '轮到你走棋' : `当前：${activePlayer?.name}`}</span>
+            <span className="m-wallet-loc"><Icon name="pin" size={13} /> {myTile?.name ?? 'GO'} (#{myPos + 1})</span>
+            <span className="m-turn-badge" data-mine={isMyTurn}>{isMyTurn ? 'Your turn' : `Turn · ${activePlayer?.name}`}</span>
           </div>
           <div className="m-wallet-balance">
-            <small>可用现金</small>
+            <small>Cash</small>
             <strong>{money(me.balance)}</strong>
           </div>
           <div className="m-wallet-bottom">
-            <span>总资产 <strong>{money(myNetWorth)}</strong> · {myProperties.length} 处地产</span>
+            <span>Net worth <strong>{money(myNetWorth)}</strong> · {myProperties.length} {myProperties.length === 1 ? 'deed' : 'deeds'}</span>
             {myJailCards > 0 && <button type="button" className="m-jail-btn" onClick={() => onUseJailCard(me.id)}>
-              出狱卡 ×{myJailCards} · 点此使用
+              Jail cards × {myJailCards} · Use
             </button>}
           </div>
         </section>
 
         {pending && <button type="button" className="m-pending-banner" onClick={onOpenLanding}>
           <div>
-            <strong>{pending.playerId === me.id ? '需要你处理当前落点' : '全场待办事件'}</strong>
+            <strong>{pending.playerId === me.id ? 'Resolve your landing' : 'Pending action'}</strong>
             <small>{pendingText}</small>
           </div>
-          <span className="m-pending-go">去处理 →</span>
+          <span className="m-pending-go">Resolve →</span>
         </button>}
 
         <section className="m-card">
           <div className="m-card-head">
-            <h2>{isMyTurn ? '记录你的掷骰点数' : `当前轮到 ${activePlayer?.name ?? ''}`}</h2>
-            {!isMyTurn && !pending && <button type="button" className="text-button" onClick={() => onSwitchTurn(me.id)}>轮到我了</button>}
-            {isMyTurn && !pending && <button type="button" className="text-button" onClick={() => setMoveOpen(v => !v)}>{moveOpen ? '收起选格' : '特殊移动'}</button>}
+            <h2>{isMyTurn ? 'Enter your roll' : `Turn · ${activePlayer?.name ?? ''}`}</h2>
+            {!isMyTurn && !pending && <button type="button" className="text-button" onClick={() => onSwitchTurn(me.id)}>Take turn</button>}
+            {isMyTurn && !pending && <button type="button" className="text-button" onClick={() => setMoveOpen(v => !v)}>{moveOpen ? 'Close' : 'Special move'}</button>}
           </div>
           {isMyTurn ? <>
             <p className="m-roll-hint">
               {previewTile
-                ? `前进 ${rollPreview} 格 → ${previewTile.name}${myPos + (rollPreview ?? 0) >= board.length ? '（经起点）' : ''}`
-                : '在实体桌上掷两颗骰子后，直接点对应总点数前进：'}
+                ? `Move ${rollPreview} spaces → ${previewTile.name}${myPos + (rollPreview ?? 0) >= board.length ? ' (via GO)' : ''}`
+                : 'Roll both dice and tap the total.'}
             </p>
             <div className="m-roll-grid" onMouseLeave={() => setRollPreview(null)}>
               {rollNumbers.map(steps => (
@@ -222,79 +223,79 @@ export function MobileCompanion({
 
             {moveOpen && !pending && <div className="m-special-move">
               <div className="form-actions">
-                <button type="button" className="button button-secondary" onClick={() => { setMoveOpen(false); onSpecialMove(me.id, 0, { collectGo: true, triggerEvents: false }) }}>回起点领奖</button>
-                {jailIndex >= 0 && <button type="button" className="button button-secondary" onClick={() => { setMoveOpen(false); onSpecialMove(me.id, jailIndex, { collectGo: false, triggerEvents: false }) }}>直接入狱</button>}
-                <button type="button" className="button button-secondary" onClick={() => { setMoveOpen(false); onSpecialMove(me.id, (myPos - 3 + board.length) % board.length, { collectGo: false, triggerEvents: true }) }}>后退 3 格</button>
+                <button type="button" className="button button-secondary" onClick={() => { setMoveOpen(false); onSpecialMove(me.id, 0, { collectGo: true, triggerEvents: false }) }}>Go to GO</button>
+                {jailIndex >= 0 && <button type="button" className="button button-secondary" onClick={() => { setMoveOpen(false); onSpecialMove(me.id, jailIndex, { collectGo: false, triggerEvents: false }) }}>Straight to jail</button>}
+                <button type="button" className="button button-secondary" onClick={() => { setMoveOpen(false); onSpecialMove(me.id, (myPos - 3 + board.length) % board.length, { collectGo: false, triggerEvents: true }) }}>Back 3</button>
               </div>
               <div className="physical-move-row">
-                <select value={moveTarget} onChange={event => setMoveTarget(event.target.value)} aria-label="选择目标格">
+                <select value={moveTarget} onChange={event => setMoveTarget(event.target.value)} aria-label="Destination">
                   {board.map((tile, idx) => <option key={tile.id} value={idx}>{idx + 1}. {tile.name}</option>)}
                 </select>
                 <button type="button" className="button button-primary" onClick={() => {
                   setMoveOpen(false)
                   onSpecialMove(me.id, Number(moveTarget), { collectGo: moveCollectGo, triggerEvents: moveTrigger })
-                }}>移动</button>
+                }}>Move</button>
               </div>
               <div className="m-move-checks">
-                <label className="rule-base-check"><input type="checkbox" checked={moveCollectGo} onChange={e => setMoveCollectGo(e.target.checked)} /><span>经起点领奖</span></label>
-                <label className="rule-base-check"><input type="checkbox" checked={moveTrigger} onChange={e => setMoveTrigger(e.target.checked)} /><span>触发落点事件</span></label>
+                <label className="rule-base-check"><input type="checkbox" checked={moveCollectGo} onChange={e => setMoveCollectGo(e.target.checked)} /><span>Collect GO reward</span></label>
+                <label className="rule-base-check"><input type="checkbox" checked={moveTrigger} onChange={e => setMoveTrigger(e.target.checked)} /><span>Apply landing action</span></label>
               </div>
             </div>}
 
             {nextPlayer && !pending && <button type="button" className="button m-handoff-btn" onClick={onAdvanceTurn}>
-              结束本回合 → 交棒给 {nextPlayer.name} <Icon name="arrow" size={16} />
+              End turn → {nextPlayer.name}
             </button>}
-          </> : <p className="muted">你可以趁等待时查看下方地契、发起转账，或点击右上角「轮到我了」直接走棋。</p>}
+          </> : <p className="muted">Review deeds, make a payment or tap Take turn.</p>}
 
           <div className="m-quick-money">
             <button type="button" className="button button-primary" onClick={() => onOpenTransfer(me.id)}>
-              <Icon name="transfer" size={15} /> 转账给玩家
+              <Icon name="transfer" size={15} /> Transfer
             </button>
             <button type="button" className="button button-secondary" onClick={() => onOpenBankExpense(me.id)}>
-              付给银行
+              Pay bank
             </button>
             <button type="button" className="button button-secondary" onClick={() => onOpenBankIncome(me.id)}>
-              向银行领钱
+              Collect
             </button>
           </div>
         </section>
 
         {lastEntry && <section className="m-last-strip" onClick={() => setTab('ledger')}>
-          <span className="m-last-tag">最新一笔</span>
+          <span className="m-last-tag">Latest</span>
           <span className="m-last-text">
-            {accountName(session, lastEntry.from)} → {accountName(session, lastEntry.to)} · {lastEntry.note || '转账'}
+            {accountName(session, lastEntry.from)} → {accountName(session, lastEntry.to)} · {lastEntry.note || 'Transfer'}
           </span>
           <strong>{money(lastEntry.amount)}</strong>
         </section>}
 
         <section className="m-card">
           <div className="m-card-head">
-            <h2>我的地契卡夹（{myProperties.length}）</h2>
-            <small className="muted">点卡片建房 / 抵押 / 过户</small>
+            <h2>My deeds ({myProperties.length})</h2>
+            <small className="muted">Tap to build, mortgage or trade</small>
           </div>
           {myProperties.length ? <div className="m-deed-list">
             {myProperties.map(({ tile, index, prop }) => {
               const color = tile.kind === 'street' ? groupColors[tile.group] : tile.kind === 'railroad' ? '#334155' : '#0284c7'
               const rentHint = tile.kind === 'street'
-                ? `当前租金 ${money(tile.rents[prop.buildings])}`
-                : tile.kind === 'railroad' ? '铁路地产' : '公用事业'
+                ? `Rent ${money(tile.rents[prop.buildings])}`
+                : tile.kind === 'railroad' ? 'Railroad' : 'Utility'
               return <button key={tile.id} type="button" className="m-deed-card" data-mortgaged={prop.mortgaged || undefined} onClick={() => onOpenTile(index)}>
                 <span className="m-deed-bar" style={{ background: color }} />
                 <div className="m-deed-body">
                   <strong>{tile.name}</strong>
-                  <small>{prop.mortgaged ? '已抵押（暂停收租）' : rentHint}</small>
+                  <small>{prop.mortgaged ? 'Mortgaged · No rent' : rentHint}</small>
                 </div>
                 <span className="m-deed-badge" data-hotel={prop.buildings === 5 || undefined}>{buildingsBadge(prop.buildings, prop.mortgaged)}</span>
               </button>
             })}
-          </div> : <p className="muted">你目前还没有买下任何地产。走到无主地块时即可购入并收入卡夹。</p>}
+          </div> : <p className="muted">No deeds yet. Buy an unowned property when you land on it.</p>}
         </section>
       </>}
 
       {tab === 'players' && <section className="m-card">
         <div className="m-card-head">
-          <h2>全场玩家状态（{session.players.length} 人）</h2>
-          <small className="muted">点击任意地契可查看租金与过户</small>
+          <h2>Players ({session.players.length})</h2>
+          <small className="muted">Tap a deed to see rent or trade.</small>
         </div>
         <div className="m-players-list">
           {session.players.map((player, index) => {
@@ -304,12 +305,12 @@ export function MobileCompanion({
               <div className="m-player-top">
                 <span className="m-pick-avatar" style={{ background: playerColor(index) }}>{index + 1}</span>
                 <div className="m-player-meta">
-                  <strong>{player.name}{player.id === me.id ? '（我）' : ''}{player.id === session.table.activePlayerId ? ' · 当前' : ''}</strong>
-                  <small><Icon name="pin" size={11} /> {board[session.table.positions[player.id]]?.name ?? '起点'} · {owned.length} 地</small>
+                  <strong>{player.name}{player.id === me.id ? ' (you)' : ''}{player.id === session.table.activePlayerId ? ' · Active' : ''}</strong>
+                  <small><Icon name="pin" size={11} /> {board[session.table.positions[player.id]]?.name ?? 'GO'} · {owned.length} {owned.length === 1 ? 'deed' : 'deeds'}</small>
                 </div>
                 <div className="m-player-funds">
                   <strong>{money(player.balance)}</strong>
-                  <small>总资产 {money(worth)}</small>
+                  <small>Net worth {money(worth)}</small>
                 </div>
               </div>
               {owned.length > 0 && <div className="m-player-deed-chips">
@@ -317,13 +318,13 @@ export function MobileCompanion({
                   <button key={tile.id} type="button" className="m-mini-deed-chip" data-mortgaged={prop.mortgaged || undefined} onClick={() => onOpenTile(tileIdx)}>
                     <span className="deed-dot" style={{ background: tile.kind === 'street' ? groupColors[tile.group] : '#475569' }} />
                     <span>{tile.name}</span>
-                    {prop.buildings > 0 && <small>{prop.buildings === 5 ? '酒' : `${prop.buildings}屋`}</small>}
+                    {prop.buildings > 0 && <small>{prop.buildings === 5 ? 'Hotel' : `${prop.buildings} ${prop.buildings === 1 ? 'house' : 'houses'}`}</small>}
                   </button>
                 ))}
               </div>}
               {player.id !== me.id && <div className="m-player-btns">
-                <button type="button" className="button button-secondary" onClick={() => onOpenTransfer(me.id, player.id)}>给 TA 转账</button>
-                <button type="button" className="button button-secondary" onClick={() => onOpenTransfer(BANK, player.id)}>银行发钱</button>
+                <button type="button" className="button button-secondary" onClick={() => onOpenTransfer(me.id, player.id)}>Transfer</button>
+                <button type="button" className="button button-secondary" onClick={() => onOpenTransfer(BANK, player.id)}>Bank payout</button>
               </div>}
             </div>
           })}
@@ -332,9 +333,9 @@ export function MobileCompanion({
 
       {tab === 'ledger' && <section className="m-card">
         <div className="m-card-head">
-          <h2>交易流水（{session.entries.length}）</h2>
+          <h2>History ({session.entries.length})</h2>
           <button type="button" className="button button-secondary" disabled={!latestAction} onClick={onUndo}>
-            <Icon name="undo" size={14} /> 撤销上一步
+            <Icon name="undo" size={14} /> Undo
           </button>
         </div>
         <Ledger session={session} />
@@ -342,32 +343,31 @@ export function MobileCompanion({
 
       {tab === 'more' && <div className="m-more-stack">
         <section className="m-card">
-          <h2>快捷功能与视图</h2>
+          <h2>Game settings</h2>
           <div className="m-more-actions">
-            <button type="button" className="button button-primary" onClick={onOpenLan}><Icon name="qr" size={16} /> 邀请更多手机扫码联机</button>
-            <button type="button" className="button button-accent" onClick={onOpenRuleLibrary}><Icon name="sparkles" size={16} /> DeepSeek AI 拍照规则库</button>
-            <button type="button" className="button button-secondary" onClick={onSwitchToDesktop}><Icon name="monitor" size={16} /> 切换为桌面全景棋盘视图</button>
-            <button type="button" className="button button-secondary" onClick={onTogglePhysical}><Icon name="layers" size={16} /> 机会/福利：{physicalDecks ? '实体抽卡快捷记账（推荐）' : '自动数字牌堆'}</button>
-            <button type="button" className="button button-secondary" onClick={onToggleFast}><Icon name="zap" size={16} /> 结算速度：{fastMode ? '极速入账' : '标准动画'}</button>
-            <button type="button" className="button button-secondary" onClick={onOpenSetup}><Icon name="plus" size={16} /> 重新开一局</button>
+            <button type="button" className="button button-primary" onClick={onOpenLan}><Icon name="qr" size={16} /> Invite players</button>
+            <button type="button" className="button button-accent" onClick={onOpenRuleLibrary}><Icon name="sparkles" size={16} /> Rule Library</button>
+            <button type="button" className="button button-secondary" onClick={onTogglePhysical}><Icon name="layers" size={16} /> Decks · {physicalDecks ? 'Physical cards' : 'Digital decks'}</button>
+            <button type="button" className="button button-secondary" onClick={onToggleFast}><Icon name="zap" size={16} /> Speed · {fastMode ? 'Fast' : 'Normal'}</button>
+            <button type="button" className="button button-secondary" onClick={onOpenSetup}><Icon name="plus" size={16} /> New game</button>
           </div>
         </section>
         <RulesView rules={rules} activePack={activeCustomPack} />
       </div>}
     </main>
 
-    <nav className="m-tabbar" aria-label="底部导航">
+    <nav className="m-tabbar" aria-label="Navigation">
       <button type="button" aria-current={tab === 'me' ? 'page' : undefined} onClick={() => setTab('me')}>
-        <Icon name="wallet" size={19} /><span>我的</span>
+        <Icon name="wallet" size={19} /><span>Wallet</span>
       </button>
       <button type="button" aria-current={tab === 'players' ? 'page' : undefined} onClick={() => setTab('players')}>
-        <Icon name="users" size={19} /><span>全场</span>
+        <Icon name="users" size={19} /><span>Players</span>
       </button>
       <button type="button" aria-current={tab === 'ledger' ? 'page' : undefined} onClick={() => setTab('ledger')}>
-        <Icon name="history" size={19} /><span>流水</span>
+        <Icon name="history" size={19} /><span>History</span>
       </button>
       <button type="button" aria-current={tab === 'more' ? 'page' : undefined} onClick={() => setTab('more')}>
-        <Icon name="rules" size={19} /><span>规则/更多</span>
+        <Icon name="rules" size={19} /><span>More</span>
       </button>
     </nav>
   </div>

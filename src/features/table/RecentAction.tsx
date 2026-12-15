@@ -19,8 +19,8 @@ export function RecentAction({ title, details, playing = false, replaying = fals
   return <section className="recent-action" aria-labelledby={headingId} data-playing={playing}>
     <header className="recent-action-heading">
       <span className="recent-action-icon"><Icon name="history" size={16} /></span>
-      <h2 id={headingId}>刚刚发生</h2>
-      {playing && <span className="recent-action-playing">{replaying ? '重播中' : '播放中'}</span>}
+      <h2 id={headingId}>Last action</h2>
+      {playing && <span className="recent-action-playing">{replaying ? 'Replaying' : 'Playing'}</span>}
     </header>
     <div className="recent-action-content" aria-live="polite" aria-atomic="true">
       <p className="recent-action-title">{title}</p>
@@ -28,7 +28,7 @@ export function RecentAction({ title, details, playing = false, replaying = fals
         {visible.map((line, index) => <li key={index}>{line}</li>)}
       </ul>}
       {extra.length > 0 && <details className="recent-action-extra" key={title}>
-        <summary>查看其余 {extra.length} 项</summary>
+        <summary>Show more {extra.length} changes</summary>
         <ul className="recent-action-details">
           {extra.map((line, index) => <li key={index}>{line}</li>)}
         </ul>
@@ -36,8 +36,8 @@ export function RecentAction({ title, details, playing = false, replaying = fals
     </div>
     {(onReplay || onSkip) && <div className="recent-action-controls">
       {playing
-        ? <button type="button" className="button button-secondary" onClick={onSkip}>直接看结果</button>
-        : <button type="button" className="button button-secondary" onClick={onReplay}>重播上一步</button>}
+        ? <button type="button" className="button button-secondary" onClick={onSkip}>Skip</button>
+        : <button type="button" className="button button-secondary" onClick={onReplay}>Replay move</button>}
     </div>}
   </section>
 }

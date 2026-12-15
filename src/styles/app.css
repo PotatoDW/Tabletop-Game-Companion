@@ -50,56 +50,8 @@ code {
   padding: 3px 9px; background: #ffffff; color: #475569;
   font-size: .72rem; font-weight: 600; white-space: nowrap;
 }
-.status-pill > span, .hero-chip > span { width: 7px; height: 7px; border-radius: 50%; background: #94a3b8; }
+.status-pill > span { width: 7px; height: 7px; border-radius: 50%; background: #94a3b8; }
 .status-pill[data-active="true"] > span { background: #10b981; box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18); }
-
-/* 首页 Hero：现代架构感分栏卡片 */
-.hero {
-  display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(260px, .85fr);
-  gap: 20px;
-  align-items: stretch;
-}
-.hero-copy {
-  position: relative; overflow: hidden;
-  display: flex; flex-direction: column; justify-content: center; gap: 14px;
-  padding: clamp(24px, 3.5vw, 38px);
-  border-radius: 22px;
-  background:
-    radial-gradient(circle at 88% 12%, rgba(99, 102, 241, 0.34), transparent 46%),
-    radial-gradient(circle at 12% 90%, rgba(37, 99, 235, 0.25), transparent 48%),
-    linear-gradient(145deg, #0f172a 0%, #1e293b 100%);
-  color: #f8fafc;
-  box-shadow: 0 18px 42px rgba(15, 23, 42, 0.16);
-}
-.hero-chip {
-  align-self: flex-start;
-  display: inline-flex; gap: 7px; align-items: center;
-  padding: 5px 12px; border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  font-size: .78rem; font-weight: 600; color: #e2e8f0;
-}
-.hero-chip > span { background: #38bdf8; box-shadow: 0 0 8px rgba(56, 189, 248, 0.75); }
-.hero h1 { font-size: clamp(1.75rem, 3.4vw, 2.55rem); letter-spacing: -.035em; line-height: 1.16; color: #ffffff; }
-.hero-copy > p { color: #cbd5e1; line-height: 1.65; font-size: .95rem; max-width: 52ch; }
-.hero-badges { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
-.hero-badges span {
-  padding: 5px 11px; border-radius: 9px;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  color: #e2e8f0; font-size: .78rem; font-weight: 600;
-}
-.hero-actions-card {
-  display: flex; flex-direction: column; justify-content: center; gap: 10px;
-  padding: clamp(20px, 2.8vw, 28px);
-  border-radius: 22px; background: #ffffff;
-  border: 1px solid #e2e8f0; box-shadow: var(--shadow-sm);
-}
-.hero-actions-card h3 { font-size: 1.15rem; }
-.hero-actions-card .muted { font-size: .86rem; line-height: 1.55; }
-.hero-card-btns { display: grid; gap: 8px; margin-top: 6px; }
-.hero-card-btns .button { width: 100%; }
 
 .content-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 20px; align-items: start; margin-top: 20px; }
 .panel {
@@ -245,11 +197,9 @@ code {
 .confirm-dialog .muted { line-height: 1.6; margin: 10px 0 18px; overflow-wrap: anywhere; font-size: .9rem; }
 .confirm-dialog .form-actions { justify-content: flex-end; }
 
-.footer { display: flex; justify-content: space-between; gap: 10px; margin: 24px 0 4px; padding-top: 14px; border-top: 1px solid #e2e8f0; color: #64748b; font-size: .76rem; }
-
 @keyframes notice-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
 @media (max-width: 900px) {
-  .hero, .content-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .content-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
 }
 @media (max-width: 520px) {
   .field-row, .player-inputs { grid-template-columns: 1fr; }

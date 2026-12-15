@@ -6,9 +6,9 @@ import type { RulePack } from '../../game/rules/rule-pack.ts'
 export const c1009US2017 = {
   id: 'monopoly-c1009-us-2017',
   revision: 1,
-  name: '大富翁美式经典版 C1009',
+  name: 'US Classic C1009',
   source: {
-    manual: 'Hasbro 101C100900（2017 年英文说明书）',
+    manual: 'Hasbro 101C100900 (2017 English rules)',
     url: 'https://www.hasbro.com/common/documents/dad288661c4311ddbd0b0800200c9a66/97DF546B6BF64A70A2A759D3FA5BD804.pdf',
   },
   setup: { minPlayers: 2, maxPlayers: 6, startingBalance: 1500 },
@@ -24,14 +24,14 @@ export const c1009US2017 = {
   mortgage: { redemptionInterestPercent: 10 },
   jail: { releaseFee: 50, maxDoublesAttempts: 3 },
   boardEvents: [
-    { id: 'go', name: '起点', trigger: 'land-or-pass', effect: { kind: 'bank-payment', direction: 'from-bank', amount: 200 } },
-    { id: 'income-tax', name: '所得税', trigger: 'land', effect: { kind: 'bank-payment', direction: 'to-bank', amount: 200 } },
-    { id: 'luxury-tax', name: '奢侈税', trigger: 'land', effect: { kind: 'bank-payment', direction: 'to-bank', amount: 100 } },
-    { id: 'free-parking', name: '免费停车', trigger: 'land', effect: { kind: 'none' } },
-    { id: 'chance', name: '机会', trigger: 'land', effect: { kind: 'draw-card', deck: 'chance' } },
-    { id: 'community-chest', name: '公益福利', trigger: 'land', effect: { kind: 'draw-card', deck: 'community-chest' } },
-    { id: 'just-visiting', name: '探监', trigger: 'land', effect: { kind: 'none' } },
-    { id: 'go-to-jail', name: '前往监狱', trigger: 'land', effect: { kind: 'send-to-jail' } },
+    { id: 'go', name: 'GO', trigger: 'land-or-pass', effect: { kind: 'bank-payment', direction: 'from-bank', amount: 200 } },
+    { id: 'income-tax', name: 'Income Tax', trigger: 'land', effect: { kind: 'bank-payment', direction: 'to-bank', amount: 200 } },
+    { id: 'luxury-tax', name: 'Luxury Tax', trigger: 'land', effect: { kind: 'bank-payment', direction: 'to-bank', amount: 100 } },
+    { id: 'free-parking', name: 'Free Parking', trigger: 'land', effect: { kind: 'none' } },
+    { id: 'chance', name: 'Chance', trigger: 'land', effect: { kind: 'draw-card', deck: 'chance' } },
+    { id: 'community-chest', name: 'Community Chest', trigger: 'land', effect: { kind: 'draw-card', deck: 'community-chest' } },
+    { id: 'just-visiting', name: 'Just Visiting', trigger: 'land', effect: { kind: 'none' } },
+    { id: 'go-to-jail', name: 'Go to Jail', trigger: 'land', effect: { kind: 'send-to-jail' } },
   ],
 } as const satisfies RulePack
 
